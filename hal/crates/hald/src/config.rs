@@ -184,6 +184,11 @@ pub struct UsbRecovery {
     /// Long enough to outlast a full pump run; after that this boot goes without.
     pub busy_checks: u32,
     pub busy_wait_s: u64,
+    /// No reboot while core has a watering, a dose or a light change due within this
+    /// many minutes, or a light ramp under way; it waits as for the pump. 0 doesn't ask.
+    pub quiet_before_schedule_min: u64,
+    /// Where to ask core about its schedule: this unit, unless core runs on another machine.
+    pub core_addr: String,
     /// WARNING: has no effect, and must not get one back: binding `dwc_otg` again
     /// segfaults the kernel. It stays only so a `hal.toml` that sets it still loads.
     pub rebind_controller: bool,
@@ -475,6 +480,8 @@ impl Default for UsbRecovery {
             reboot_attempts: 0,
             busy_checks: 20,
             busy_wait_s: 60,
+            quiet_before_schedule_min: 10,
+            core_addr: "127.0.0.1:3000".into(),
             rebind_controller: false,
         }
     }
@@ -979,6 +986,9 @@ pub const DEFAULT_CONFIG_TOML: &str = r##"# seedypod hald configuration. Every p
 # reboot_attempts = 0     # reboots in a row; 0 (the default) turns this off
 # busy_checks = 20        # waits for the pump and dosers to finish first,
 # busy_wait_s = 60        # then leaves this boot alone
+# quiet_before_schedule_min = 10  # and for a watering, dose or light change due this soon
+#                         # in core's schedule, or a light ramp under way; 0 doesn't ask
+# core_addr = "127.0.0.1:3000"    # where core answers, if it runs on another machine
 # attempts = 2            # root hub re-probes before any reboot
 # settle_s = 20
 
@@ -1178,6 +1188,19 @@ full_capture_timeout_s = 0
         assert!(c.usb_recovery.enabled);
         // An unattended reboot is opt-in (AGENTS.md: auto-recovery is default-off).
         assert_eq!(c.usb_recovery.reboot_attempts, 0);
+        assert_eq!(c.usb_recovery.quiet_before_schedule_min, 10);
+        assert_eq!(c.usb_recovery.core_addr, "127.0.0.1:3000");
+    }
+
+    #[test]
+    fn the_schedule_window_and_cores_address_can_be_set() {
+        let c: Config = toml::from_str(
+            "[usb_recovery]\nreboot_attempts = 2\nquiet_before_schedule_min = 0\ncore_addr = \"192.168.2.20:3000\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.usb_recovery.reboot_attempts, 2);
+        assert_eq!(c.usb_recovery.quiet_before_schedule_min, 0);
+        assert_eq!(c.usb_recovery.core_addr, "192.168.2.20:3000");
     }
 
     /// Dropping the key would make a `hal.toml` that set it crash-loop hald.

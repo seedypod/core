@@ -28,6 +28,15 @@ import {
 } from './types'
 import { WindowStore } from './windows'
 
+/** The minute a `timeOfDay` trigger is set for, while it may fire (from it to `TIME_OF_DAY_GRACE_MIN` later on one of its days); else null. */
+export function timeOfDayOpen(t: { at: string, days?: DayOfWeek[] }, nowMinutes: number, dayOfWeek: DayOfWeek): number | null {
+  const [h = 0, m = 0] = t.at.split(':').map(Number)
+  const at = h * 60 + m
+  if (t.days && !t.days.includes(dayOfWeek)) return null
+  if (nowMinutes < at || nowMinutes > at + TIME_OF_DAY_GRACE_MIN) return null
+  return at
+}
+
 /** Thrown by an action when hald (or the store) refuses it; logged as `refused`, never retried. */
 export class ActionRefused extends Error {}
 
@@ -233,10 +242,8 @@ export class AutopilotEngine {
       }
       case 'timeOfDay': {
         if (this.d.clockTrusted?.() === false) return false
-        const [h = 0, m = 0] = t.at.split(':').map(Number)
-        const at = h * 60 + m
-        if (t.days && !t.days.includes(ctx.dayOfWeek)) return false
-        if (ctx.nowMinutes < at || ctx.nowMinutes > at + TIME_OF_DAY_GRACE_MIN) return false
+        const at = timeOfDayOpen(t, ctx.nowMinutes, ctx.dayOfWeek)
+        if (at === null) return false
         const key = `${ctx.dateKey}:${at}`
         if (rt.lastTimeKey === key) return false
         rt.lastTimeKey = key

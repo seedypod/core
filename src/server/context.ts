@@ -61,4 +61,6 @@ export interface Context {
   /** The machine core runs on (the unit's Pi, or a LAN box when the unit has a Pi Zero W); absent in the browser demo. */
   host?: { hostname: string, arch: string }
   now?: () => Date
+  /** False while the clock can't be believed yet (no RTC, NTP hasn't answered); node hosts only. */
+  clockTrusted?: () => boolean
 }
