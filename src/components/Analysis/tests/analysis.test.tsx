@@ -610,6 +610,75 @@ describe('AnalysisPage', () => {
     expect(lower?.regions.map(r => r.slot)).toContain(27)
   })
 
+  describe('tower map beside the pod bounds', () => {
+    const cell = (slot: number) => document.querySelector(`[data-cell="${slot}"]`) as HTMLElement
+    const box = (slot: number) => screen.getAllByTestId('pod-bounds').map(o => o.querySelector(`[data-slot="${slot}"]`)).find(Boolean) as HTMLElement
+    beforeEach(() => {
+      data.set('pods', [{ slot: 1, plant: 'Swiss Chard', status: 'growing' }, { slot: 2, plant: null, status: 'empty' }, { slot: 8, plant: 'Kale', status: 'growing' }])
+      data.set('regions', [{ camera: 'lower', calibrated: true, removed: [30], regions: Array.from({ length: 14 }, (_, i) => ({ slot: 16 + i, x: 0.05 * i, y: 0, w: 0.1, h: 0.1, moved: false })) }])
+    })
+
+    it('lays out each camera\'s pods as the tower stands, with what is planted, dashing pods with no box', () => {
+      render(<AnalysisPage />)
+      open('Teach')
+      const [upper, lower] = screen.getAllByTestId('tower-map')
+      const cells = [...(upper?.querySelectorAll('[data-cell]') ?? [])]
+      expect(cells.map(c => c.getAttribute('data-cell'))).toEqual(Array.from({ length: 15 }, (_, i) => String(i + 1)))
+      expect(cells.slice(0, 3).map(c => c.textContent)).toEqual(['1Chard', '2empty', '3empty'])
+      expect(cell(8).textContent).toBe('8Kale')
+      expect(lower?.querySelectorAll('[data-cell]')).toHaveLength(15)
+      expect(cell(30).getAttribute('aria-label')).toBe('Pod 30: empty, no box')
+      expect(cell(30).className).toContain('border-dashed')
+      expect(cell(29).className).not.toContain('border-dashed')
+      expect(screen.getAllByText(/Gardyn's own numbering is unverified/)).toHaveLength(2)
+      // Only Pod bounds has the map.
+      open('Pods')
+      expect(screen.queryByTestId('tower-map')).toBeNull()
+    })
+
+    it('lights a pod\'s cell from its box on the photo and its box from its cell, and pins a picked cell', () => {
+      render(<AnalysisPage />)
+      open('Teach')
+      fireEvent.pointerEnter(screen.getAllByRole('button', { name: 'Pod 2 details' })[0] as HTMLElement)
+      expect(cell(2).getAttribute('aria-pressed')).toBe('true')
+      expect(box(2).getAttribute('data-active')).toBe('true')
+      fireEvent.pointerLeave(screen.getAllByRole('button', { name: 'Pod 2 details' })[0] as HTMLElement)
+      expect(cell(2).getAttribute('aria-pressed')).toBe('false')
+      expect(box(2).getAttribute('data-active')).toBeNull()
+      fireEvent.pointerEnter(cell(17))
+      expect(box(17).getAttribute('data-active')).toBe('true')
+      fireEvent.pointerLeave(cell(17))
+      expect(box(17).getAttribute('data-active')).toBeNull()
+      fireEvent.click(cell(8))
+      expect(cell(8).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getAllByRole('button', { name: 'Pod 8 details' }).some(b => b.getAttribute('aria-pressed') === 'true')).toBe(true)
+    })
+
+    it('names each box\'s plant while editing, and picks a box for the keys from its cell', () => {
+      render(<AnalysisPage />)
+      open('Teach')
+      fireEvent.click(screen.getByText('Edit boxes'))
+      expect([...box(8).querySelectorAll('span')].map(s => s.textContent)).toContain('8 · Kale')
+      expect([...box(2).querySelectorAll('span')].map(s => s.textContent)).toContain('2')
+      fireEvent.click(cell(8))
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pod 8 box' }))
+      expect(cell(8).getAttribute('aria-pressed')).toBe('true')
+      expect(box(8).getAttribute('data-active')).toBe('true')
+      // The focused box moves by the keys as ever.
+      const left = parseFloat(box(8).style.left)
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' })
+      expect(parseFloat(box(8).style.left)).toBeCloseTo(left + 0.5, 1)
+      // Pointing at another box lights its cell over the focused one's.
+      fireEvent.pointerEnter(box(5))
+      expect(cell(5).getAttribute('aria-pressed')).toBe('true')
+      expect(cell(8).getAttribute('aria-pressed')).toBe('false')
+      fireEvent.pointerLeave(box(5))
+      expect(cell(8).getAttribute('aria-pressed')).toBe('true')
+      fireEvent.blur(box(8))
+      expect(cell(8).getAttribute('aria-pressed')).toBe('false')
+    })
+  })
+
   describe('boxes measured from dot codes (#224)', () => {
     const lower = (suggested: unknown[]) => [{ camera: 'lower', calibrated: true, removed: [30], regions: Array.from({ length: 14 }, (_, i) => ({ slot: 16 + i, x: 0.05 * i, y: 0, w: 0.1, h: 0.1, moved: false })), suggested }]
     // Pod 27's box is beside its cup; pod 26's code agrees with its box.
