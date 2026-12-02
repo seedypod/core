@@ -610,6 +610,58 @@ describe('AnalysisPage', () => {
     expect(lower?.regions.map(r => r.slot)).toContain(27)
   })
 
+  describe('boxes measured from dot codes (#224)', () => {
+    const lower = (suggested: unknown[]) => [{ camera: 'lower', calibrated: true, removed: [30], regions: Array.from({ length: 14 }, (_, i) => ({ slot: 16 + i, x: 0.05 * i, y: 0, w: 0.1, h: 0.1, moved: false })), suggested }]
+    // Pod 27's box is beside its cup; pod 26's code agrees with its box.
+    const measured = [{ slot: 27, x: 0.6, y: 0.5, w: 0.12, h: 0.15, reads: 2, ts: 't' }, { slot: 26, x: 0.5, y: 0, w: 0.1, h: 0.1, reads: 3, ts: 't' }]
+
+    it('draws a suggested box only where it differs, and uses it as the calibration', async () => {
+      data.set('regions', lower(measured))
+      render(<AnalysisPage />)
+      open('Teach')
+      const shown = screen.getAllByTestId('suggested-boxes').flatMap(o => [...o.querySelectorAll('[data-suggested]')].map(b => b.getAttribute('data-suggested')))
+      expect(shown).toEqual(['27'])
+      const dashed = document.querySelector('[data-suggested="27"]') as HTMLElement
+      expect([dashed.style.left, dashed.style.top]).toEqual(['60%', '50%'])
+      expect(screen.getByText('Lower camera: the dot codes put pod 27 elsewhere (dashed).')).toBeTruthy()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use suggested box for pod 27' })))
+      expect(calls.setRegions).toHaveBeenCalledTimes(1)
+      const sent = calls.setRegions.mock.calls[0]?.[0] as { camera: string, regions: Array<{ slot: number, x: number, y: number, w: number, h: number }>, removed: number[] }
+      expect(sent.camera).toBe('lower')
+      expect(sent.regions.find(r => r.slot === 27)).toEqual({ slot: 27, x: 0.6, y: 0.5, w: 0.12, h: 0.15 })
+      // Every other box goes back as it was, and the removed one stays removed.
+      expect(sent.regions.find(r => r.slot === 26)).toEqual({ slot: 26, x: 0.5, y: 0, w: 0.1, h: 0.1 })
+      expect(sent.removed).toEqual([30])
+      expect(screen.getByText(/Saved. New photos use these boxes/)).toBeTruthy()
+    })
+
+    it('uses all of a camera\'s suggestions in the draft while editing, saved with the rest', async () => {
+      data.set('regions', lower([...measured, { slot: 30, x: 0.8, y: 0.8, w: 0.1, h: 0.1, reads: 2, ts: 't' }]))
+      render(<AnalysisPage />)
+      open('Teach')
+      fireEvent.click(screen.getByText('Edit boxes'))
+      expect(screen.getByText('Lower camera: the dot codes put pods 27, 30 elsewhere (dashed).')).toBeTruthy()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use all suggested boxes on the lower camera' })))
+      expect(calls.setRegions).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Pod 27 box' }).style.left).toBe('60%')
+      // The removed pod's code says the camera sees it after all.
+      expect(screen.getByRole('button', { name: 'Pod 30 box' })).toBeTruthy()
+      expect(document.querySelector('[data-suggested]')).toBeNull()
+      await act(async () => fireEvent.click(screen.getByText('Save boxes')))
+      const sent = calls.setRegions.mock.calls.map(c => c[0] as { camera: string, regions: Array<{ slot: number, x: number }>, removed: number[] }).find(c => c.camera === 'lower')
+      expect(sent?.regions.find(r => r.slot === 27)?.x).toBe(0.6)
+      expect(sent?.removed).toEqual([])
+    })
+
+    it('offers nothing where the codes agree with the boxes', () => {
+      data.set('regions', lower(measured.filter(m => m.slot === 26)))
+      render(<AnalysisPage />)
+      open('Teach')
+      expect(document.querySelector('[data-suggested]')).toBeNull()
+      expect(screen.queryByText('Use all suggested')).toBeNull()
+    })
+  })
+
   it('shows why the boxes could not be saved', async () => {
     data.set('setRegionsError', new Error('pod 16 is not on the upper camera'))
     render(<AnalysisPage />)
