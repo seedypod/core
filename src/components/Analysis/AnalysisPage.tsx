@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react'
 import type { inferRouterOutputs } from '@trpc/server'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { Button, InlineError } from '@/src/components/ds/core'
 import { Modal } from '@/src/components/ds/feedback'
@@ -21,6 +21,7 @@ import { PodBounds, SuggestedBoxes } from './PodBounds'
 import { PodCard, PodHits, stateGuess, type Pod, type Reading, type Trend } from './PodCard'
 import { PodsTab, usePodStories } from './PodsTab'
 import { teachSummary, useTeachQueue } from './TeachQueue'
+import { cellName, TowerMap } from './TowerMap'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const key = (a: { analyzer: string, version: number }) => `${a.analyzer}@${a.version}`
@@ -129,8 +130,9 @@ export function AnalysisPage({ tab: asked }: { tab?: AnalysisTab } = {}) {
       onAccept={slot => void calibration.accept(l.camera, [slot]).catch(() => {})}
     />
   )
+  // Pod bounds stacks the cameras, so each photo has room for its tower map beside it.
   const stills = (v: 'photo' | 'bounds') => (
-    <div className={cn('grid grid-cols-1 gap-3', cameras.length > 1 && 'sm:grid-cols-2')}>
+    <div className={cn('grid grid-cols-1 gap-3', cameras.length > 1 && v === 'photo' && 'sm:grid-cols-2')}>
       {cameras.map(l => still(l, v))}
     </div>
   )
@@ -293,7 +295,11 @@ function Still({ latest, view, analyzer, empty, pod, trend, analyzers, colorOf, 
   // The box takes the still's own shape once it loads, so the bounds sit where the analysers put them.
   const [ratio, setRatio] = useState(4 / 3)
   const [hovered, setHovered] = useState<number | null>(null)
+  // The box focused while editing, which the tower map lights.
+  const [selected, setSelected] = useState<number | null>(null)
+  const photo = useRef<HTMLDivElement>(null)
   const shown = onChange ? null : hovered ?? pinned
+  const active = hovered ?? (onChange ? selected : pinned)
   const box = shown === null ? undefined : boxes[shown]
   const order = analyzers.map(listingKey)
   const labels = Object.fromEntries(analyzers.map(a => [listingKey(a), a.label]))
@@ -309,30 +315,52 @@ function Still({ latest, view, analyzer, empty, pod, trend, analyzers, colorOf, 
     const v = rows.find(r => r.slot === slot && key(r) === analyzer)?.value
     return v === undefined ? undefined : pct(v)
   }
+  // While editing, each box's tab names its plant, so you can tell which cup it belongs on.
+  const planted = (slot: number) => {
+    const name = cellName(pod(slot))
+    return name === 'empty' ? undefined : name
+  }
+  // A cell picked on the tower map picks its box: focused for the keys while editing, else pinned like a tap on the photo.
+  const pickCell = (slot: number) => {
+    if (!onChange) return onPick(slot)
+    photo.current?.querySelector<HTMLElement>(`[data-testid="pod-bounds"] [data-slot="${slot}"]`)?.focus()
+  }
+  const still = (
+    // Not clipped, so a pod's card can reach past the photo's edge.
+    <div ref={photo} className="relative rounded-[10px] bg-code" style={{ aspectRatio: ratio }}>
+      {frame
+        ? (
+            <img
+              src={frame.path.startsWith('data:') ? frame.path : `${apiBase()}${frame.url}`}
+              alt={`${camera} camera at ${frame.ts}`}
+              className="absolute inset-0 size-full rounded-[10px]"
+              onLoad={(e) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget
+                if (w > 0 && h > 0) setRatio(w / h)
+              }}
+            />
+          )
+        : <div className="flex size-full items-center justify-center p-4 text-center text-[13px] text-fg-3">No photos from this camera yet.</div>}
+      {frame && view === 'bounds' && <PodBounds boxes={boxes} label={onChange ? planted : reading} onChange={onChange} onRemove={onRemove} active={active} onHover={setHovered} onSelect={setSelected} />}
+      {frame && !onChange && <PodHits boxes={boxes} shown={shown} onHover={setHovered} onPick={onPick} />}
+      {frame && suggested && onAccept && <SuggestedBoxes boxes={suggested} onAccept={onAccept} />}
+      {frame && shown !== null && box && (
+        <PodCard slot={shown} box={box} pod={pod(shown)} trend={trend(shown)} readings={readings(shown)} pinned={shown === pinned} onClose={onUnpin} />
+      )}
+    </div>
+  )
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-1.5">
-      {/* Not clipped, so a pod's card can reach past the photo's edge. */}
-      <div className="relative rounded-[10px] bg-code" style={{ aspectRatio: ratio }}>
-        {frame
-          ? (
-              <img
-                src={frame.path.startsWith('data:') ? frame.path : `${apiBase()}${frame.url}`}
-                alt={`${camera} camera at ${frame.ts}`}
-                className="absolute inset-0 size-full rounded-[10px]"
-                onLoad={(e) => {
-                  const { naturalWidth: w, naturalHeight: h } = e.currentTarget
-                  if (w > 0 && h > 0) setRatio(w / h)
-                }}
-              />
-            )
-          : <div className="flex size-full items-center justify-center p-4 text-center text-[13px] text-fg-3">No photos from this camera yet.</div>}
-        {frame && view === 'bounds' && <PodBounds boxes={boxes} label={reading} onChange={onChange} onRemove={onRemove} />}
-        {frame && !onChange && <PodHits boxes={boxes} shown={shown} onHover={setHovered} onPick={onPick} />}
-        {frame && suggested && onAccept && <SuggestedBoxes boxes={suggested} onAccept={onAccept} />}
-        {frame && shown !== null && box && (
-          <PodCard slot={shown} box={box} pod={pod(shown)} trend={trend(shown)} readings={readings(shown)} pinned={shown === pinned} onClose={onUnpin} />
-        )}
-      </div>
+      {view === 'bounds'
+        ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+              <div className="min-w-0 sm:flex-1">{still}</div>
+              <div className="sm:w-[200px] sm:shrink-0">
+                <TowerMap camera={camera} boxes={boxes} pod={pod} active={active} onHover={setHovered} onPick={pickCell} />
+              </div>
+            </div>
+          )
+        : still}
       <figcaption className="flex flex-wrap gap-x-2 text-xs text-fg-3">
         <span className="text-fg-2">{title(camera)}</span>
         <span>{camera === 'upper' ? 'pods 1–15' : 'pods 16–30'}</span>

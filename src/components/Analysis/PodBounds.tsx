@@ -46,9 +46,19 @@ interface Drag { slot: number, mode: 'move' | 'size', x0: number, y0: number, st
  * from (#132), drawn over a still as the analysers use them. With `onChange`
  * the boxes can be calibrated (#143): drag one to move it, its corner to resize
  * it, or focus one and use the arrow keys (Shift resizes). With `onRemove` a
- * box the camera can't see a pod in can be removed: its × or Delete.
+ * box the camera can't see a pod in can be removed: its × or Delete. The
+ * `active` pod's box is lit, for the tower map beside the photo; pointing at
+ * a box or focusing it while editing says so through `onHover` and `onSelect`.
  */
-export function PodBounds({ boxes, label, onChange, onRemove }: { boxes: PodRegions, label?: (slot: number) => string | undefined, onChange?: (slot: number, r: Rect) => void, onRemove?: (slot: number) => void }) {
+export function PodBounds({ boxes, label, onChange, onRemove, active = null, onHover, onSelect }: {
+  boxes: PodRegions
+  label?: (slot: number) => string | undefined
+  onChange?: (slot: number, r: Rect) => void
+  onRemove?: (slot: number) => void
+  active?: number | null
+  onHover?: (slot: number | null) => void
+  onSelect?: (slot: number | null) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const editing = !!onChange
@@ -96,12 +106,17 @@ export function PodBounds({ boxes, label, onChange, onRemove }: { boxes: PodRegi
               <div
                 key={slot}
                 data-slot={slot}
+                data-active={active === s || undefined}
                 role="button"
                 tabIndex={0}
                 aria-label={`Pod ${slot} box`}
-                className="absolute cursor-move border-[1.5px] border-pod-ready bg-pod-ready/10 outline-none focus-visible:border-fg"
+                className={cn('absolute cursor-move border-[1.5px] bg-pod-ready/10 outline-none focus-visible:border-fg', active === s ? 'border-fg' : 'border-pod-ready')}
                 style={place}
                 onPointerDown={start(s, 'move')}
+                onPointerEnter={() => onHover?.(s)}
+                onPointerLeave={() => onHover?.(null)}
+                onFocus={() => onSelect?.(s)}
+                onBlur={() => onSelect?.(null)}
                 onKeyDown={key(s)}
               >
                 {core}
@@ -121,7 +136,7 @@ export function PodBounds({ boxes, label, onChange, onRemove }: { boxes: PodRegi
               </div>
             )
           : (
-              <div key={slot} data-slot={slot} className="absolute border-[1.5px] border-pod-ready" style={place}>
+              <div key={slot} data-slot={slot} data-active={active === s || undefined} className={cn('absolute border-[1.5px]', active === s ? 'border-fg' : 'border-pod-ready')} style={place}>
                 {core}
                 {tag}
               </div>

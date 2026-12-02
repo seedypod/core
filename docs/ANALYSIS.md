@@ -51,6 +51,12 @@ Gardyn Home 3.0's stills, one box per cup centred on its opening
 (`src/vision/regions.ts`). The **Pod bounds** view on the Analysis screen draws
 them over the stills, each with its dashed middle third, so you can see what
 each pod is scored on.
+Beside each photo (below it on a phone), a tower map lays out that camera's 15
+pods as the tower stands: three poles, numbered across then down, each cell
+with its pod's plant or "empty", and dashed where the pod has no box. Pointing
+at a cell lights its box on the photo and the other way round. While editing,
+each box's tab names its plant (`8 · Kale`), and picking a cell picks its box
+for the arrow keys.
 
 Where a pod's dot code was read, its line of dots measures the box too
 ([Dot codes](#dot-codes)): **Pod bounds** draws that box dashed when it differs
