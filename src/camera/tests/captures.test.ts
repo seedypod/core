@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SimHal } from '../../hardware/sim'
 import { MemoryStore } from '../../store/memory'
 import { CaptureService, isWholeJpeg, latestStill, MemorySink } from '../captures'
@@ -224,5 +224,157 @@ describe('CaptureService', () => {
     ;(hal as { captureFull?: unknown }).captureFull = undefined
     const svc = new CaptureService({ hal, store: new MemoryStore(), sink: new MemorySink() })
     await expect(svc.capturePodId('upper')).rejects.toThrow(/no full-size stills/)
+  })
+})
+
+describe('CaptureService schedule', () => {
+  const T0 = new Date('2026-12-02T10:00:00.000Z')
+  const MIN = 60_000
+  afterEach(() => vi.useRealTimers())
+
+  /** A running-clock rig whose cameras fail while `bad` names them; `taken` counts tries. */
+  function scheduled(opts: { lastStillAgoMin?: number } = {}) {
+    vi.useFakeTimers({ now: T0 })
+    const bad = new Set<'upper' | 'lower'>()
+    const taken = { upper: 0, lower: 0 }
+    const r = rig((c) => {
+      taken[c]++
+      return bad.has(c) ? new Error('No such device') : frame()
+    })
+    if (opts.lastStillAgoMin !== undefined) {
+      const ts = new Date(T0.getTime() - opts.lastStillAgoMin * MIN).toISOString()
+      for (const camera of ['upper', 'lower'] as const) r.store.captures.add({ id: `${camera}-old`, camera, ts, path: `${camera}-old.jpg`, bytes: 2048 })
+    }
+    return { ...r, bad, taken }
+  }
+
+  it('retries a failed camera on its own and stores the still at the time it was taken', async () => {
+    const { svc, store, bad, taken, detail } = scheduled({ lastStillAgoMin: 5 })
+    svc.start(60)
+    bad.add('upper')
+    await vi.advanceTimersByTimeAsync(60 * MIN)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    expect(detail()).toBe('upper camera failed: No such device')
+    bad.clear()
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect(taken).toEqual({ upper: 2, lower: 1 })
+    expect(store.captures.list('upper', 1)[0]?.ts).toBe(new Date(T0.getTime() + 62 * MIN).toISOString())
+    expect(detail()).toBeUndefined()
+    // Nothing more until the next slot.
+    await vi.advanceTimersByTimeAsync(57 * MIN)
+    expect(taken).toEqual({ upper: 2, lower: 1 })
+    svc.stop()
+  })
+
+  it('backs off 2, 5 then 15 minutes, and stops before the next scheduled still', async () => {
+    const { svc, bad, taken } = scheduled({ lastStillAgoMin: 0 })
+    bad.add('lower')
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(60 * MIN)
+    expect(taken.lower).toBe(1)
+    let elapsed = 0
+    for (const m of [2, 7, 22]) {
+      await vi.advanceTimersByTimeAsync((m - elapsed) * MIN - 1)
+      const before = taken.lower
+      await vi.advanceTimersByTimeAsync(1)
+      expect(taken.lower).toBe(before + 1)
+      elapsed = m
+    }
+    await vi.advanceTimersByTimeAsync((60 - elapsed) * MIN - 1)
+    expect(taken.lower).toBe(4)
+    expect(taken.upper).toBe(1)
+    svc.stop()
+  })
+
+  it('drops the retries that would reach the next slot on a short interval', async () => {
+    const { svc, bad, taken } = scheduled({ lastStillAgoMin: 0 })
+    bad.add('upper')
+    svc.start(10)
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    expect(taken.upper).toBe(1)
+    // +2 and +7 fit in ten minutes; +22 doesn't.
+    await vi.advanceTimersByTimeAsync(10 * MIN - 1)
+    expect(taken.upper).toBe(3)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(taken.upper).toBe(4)
+    svc.stop()
+  })
+
+  it('keeps one pending retry per camera, and an on-demand still cancels it', async () => {
+    const { svc, bad, taken } = scheduled({ lastStillAgoMin: 0 })
+    bad.add('upper')
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(60 * MIN)
+    // Another run and a manual try before the retry: still only one retry.
+    await svc.captureAll()
+    await expect(svc.capture('upper')).rejects.toThrow('No such device')
+    expect(vi.getTimerCount()).toBe(2)
+    expect(taken.upper).toBe(3)
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect(taken.upper).toBe(4)
+    bad.clear()
+    await svc.capture('upper')
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(58 * MIN - 1)
+    expect(taken.upper).toBe(5)
+    svc.stop()
+  })
+
+  it('takes a still on start when the newest is due, then keeps the cadence', async () => {
+    const { svc, taken, store } = scheduled({ lastStillAgoMin: 90 })
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await vi.advanceTimersByTimeAsync(60 * MIN - 1)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(taken).toEqual({ upper: 2, lower: 2 })
+    expect(store.captures.list('upper')).toHaveLength(3)
+    svc.stop()
+  })
+
+  it('takes one on start when there is no still yet, and waits when the newest is fresh', async () => {
+    const empty = scheduled()
+    empty.svc.start(60)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(empty.taken).toEqual({ upper: 1, lower: 1 })
+    empty.svc.stop()
+    vi.useRealTimers()
+    const fresh = scheduled({ lastStillAgoMin: 30 })
+    fresh.svc.start(60)
+    await vi.advanceTimersByTimeAsync(60 * MIN - 1)
+    expect(fresh.taken).toEqual({ upper: 0, lower: 0 })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fresh.taken).toEqual({ upper: 1, lower: 1 })
+    fresh.svc.stop()
+  })
+
+  it('keeps the cadence when started again at the same interval, and restarts it when the interval changes', async () => {
+    const { svc, taken } = scheduled({ lastStillAgoMin: 0 })
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(30 * MIN)
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(30 * MIN)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    svc.start(20)
+    await vi.advanceTimersByTimeAsync(20 * MIN - 1)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(taken).toEqual({ upper: 2, lower: 2 })
+    svc.start(0)
+    await vi.advanceTimersByTimeAsync(120 * MIN)
+    expect(taken).toEqual({ upper: 2, lower: 2 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops retrying once stopped', async () => {
+    const { svc, bad, taken } = scheduled({ lastStillAgoMin: 0 })
+    bad.add('upper')
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(60 * MIN)
+    svc.stop()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(60 * MIN)
+    expect(taken.upper).toBe(1)
   })
 })

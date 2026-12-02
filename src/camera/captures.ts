@@ -54,6 +54,13 @@ export function isWholeJpeg(b: Uint8Array): boolean {
 
 type Cam = 'upper' | 'lower'
 
+/**
+ * Waits before retrying a failed scheduled still, in minutes. A USB hub reset
+ * can take a camera away for a minute or two; without these the still is lost
+ * until the next interval.
+ */
+const RETRY_DELAYS_MIN = [2, 5, 15]
+
 /** The latest full-size pod-ID still of a camera (#224). Kept apart from the captures. */
 export interface PodIdStill {
   camera: Cam
@@ -81,6 +88,9 @@ export class CaptureService {
   private readonly failing = new Map<Cam, string>()
   private readonly link: LinkWatch
   private timer: ReturnType<typeof setInterval> | null = null
+  private intervalMin = 0
+  /** At most one pending retry per camera. */
+  private readonly retries = new Map<Cam, ReturnType<typeof setTimeout>>()
   private readonly podIds = new Map<Cam, PodIdStill>()
 
   constructor(private readonly o: CaptureServiceOptions) {
@@ -140,6 +150,7 @@ export class CaptureService {
       throw new Error(`${camera} camera returned no usable image`)
     }
     this.recovered(camera, ts)
+    this.cancelRetry(camera)
     const id = `${camera}-${ts.replace(/[:.]/g, '-')}`
     const path = await this.o.sink.put(`${id}.jpg`, bytes)
     const row: Capture = { id, camera, ts, path, bytes: bytes.byteLength }
@@ -189,21 +200,56 @@ export class CaptureService {
     return latestStill(this.o.store, this.o.sink, camera)
   }
 
-  /** Periodic captures of both cameras. */
+  /**
+   * Periodic captures of both cameras. Already running at `intervalMin`, this
+   * leaves the cadence alone, so saving other settings doesn't push the next
+   * still back. Starting takes one right away when a camera's newest still is
+   * already due, so a restart doesn't cost one.
+   */
   start(intervalMin: number): void {
+    if (this.timer && intervalMin === this.intervalMin) return
     this.stop()
     if (intervalMin <= 0) return
+    this.intervalMin = intervalMin
     this.timer = setInterval(() => void this.captureAll(), intervalMin * 60_000)
+    const due = this.now().getTime() - intervalMin * 60_000
+    const stale = (['upper', 'lower'] as const).some((cam) => {
+      const [last] = this.o.store.captures.list(cam, 1)
+      return !last || Date.parse(last.ts) <= due
+    })
+    if (stale) void this.captureAll()
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    for (const cam of [...this.retries.keys()]) this.cancelRetry(cam)
   }
 
+  /** Both cameras now. While running, a camera that fails is retried on its own. */
   async captureAll(): Promise<void> {
     for (const cam of ['upper', 'lower'] as const) {
-      await this.capture(cam).catch(() => undefined)
+      await this.capture(cam).catch(() => this.retry(cam, 0, 0))
     }
+  }
+
+  /**
+   * Tries `camera` again after the `attempt`th delay. Gives up once the delays
+   * would reach the next scheduled still, which tries again anyway. Counted
+   * in timer time rather than by the clock, which can jump at boot.
+   */
+  private retry(camera: Cam, attempt: number, waitedMin: number): void {
+    this.cancelRetry(camera)
+    const delay = RETRY_DELAYS_MIN[attempt]
+    if (!this.timer || delay === undefined || waitedMin + delay >= this.intervalMin) return
+    this.retries.set(camera, setTimeout(() => {
+      this.retries.delete(camera)
+      void this.capture(camera).catch(() => this.retry(camera, attempt + 1, waitedMin + delay))
+    }, delay * 60_000))
+  }
+
+  private cancelRetry(camera: Cam): void {
+    clearTimeout(this.retries.get(camera))
+    this.retries.delete(camera)
   }
 }
