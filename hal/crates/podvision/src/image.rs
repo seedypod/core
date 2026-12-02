@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cnn::Input;
 
@@ -26,7 +26,7 @@ pub struct Rgb {
 }
 
 /// A pod box. In a request it is a fraction of the frame; `to_pixels` makes it pixels.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,

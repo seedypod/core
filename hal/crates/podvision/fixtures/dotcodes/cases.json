@@ -11,7 +11,12 @@
   },
   "expected": "ooh|",
   "confirmed": false,
-  "note": "Chives (label printed on the cup)"
+  "note": "Chives (label printed on the cup)",
+  "cup": {
+   "x": 154,
+   "y": 32,
+   "r": 96
+  }
  },
  {
   "file": "upper-2026-11-10-pod2.jpg",
@@ -25,7 +30,12 @@
   },
   "expected": "o|hh",
   "confirmed": false,
-  "note": "Thyme (label printed on the cup)"
+  "note": "Thyme (label printed on the cup)",
+  "cup": {
+   "x": 275,
+   "y": 37,
+   "r": 155
+  }
  },
  {
   "file": "upper-2026-11-10-pod6.jpg",
@@ -39,7 +49,12 @@
   },
   "expected": "oo||",
   "confirmed": false,
-  "note": "Green Bok Choy (label printed on the cup); issue #224 read it as open, open, bar, bar, solid"
+  "note": "Green Bok Choy (label printed on the cup); issue #224 read it as open, open, bar, bar, solid",
+  "cup": {
+   "x": 195,
+   "y": 40,
+   "r": 121
+  }
  },
  {
   "file": "upper-2026-11-10-pod8.jpg",
@@ -53,7 +68,12 @@
   },
   "expected": "o||o",
   "confirmed": false,
-  "note": "Oregano (label printed on the cup)"
+  "note": "Oregano (label printed on the cup)",
+  "cup": {
+   "x": 183,
+   "y": 38,
+   "r": 105
+  }
  },
  {
   "file": "upper-2026-11-10-pod9.jpg",
@@ -81,7 +101,12 @@
   },
   "expected": "ooh|",
   "confirmed": false,
-  "note": "Chives (label printed on the cup)"
+  "note": "Chives (label printed on the cup)",
+  "cup": {
+   "x": 154,
+   "y": 32,
+   "r": 96
+  }
  },
  {
   "file": "upper-2026-11-11-pod2.jpg",
@@ -95,7 +120,12 @@
   },
   "expected": "o|hh",
   "confirmed": false,
-  "note": "Thyme (label printed on the cup)"
+  "note": "Thyme (label printed on the cup)",
+  "cup": {
+   "x": 275,
+   "y": 37,
+   "r": 155
+  }
  },
  {
   "file": "upper-2026-11-11-pod3.jpg",
@@ -137,7 +167,12 @@
   },
   "expected": "oo||",
   "confirmed": false,
-  "note": "Green Bok Choy (label printed on the cup); issue #224 read it as open, open, bar, bar, solid"
+  "note": "Green Bok Choy (label printed on the cup); issue #224 read it as open, open, bar, bar, solid",
+  "cup": {
+   "x": 195,
+   "y": 40,
+   "r": 121
+  }
  },
  {
   "file": "upper-2026-11-11-pod7.jpg",
@@ -165,7 +200,12 @@
   },
   "expected": "o||o",
   "confirmed": false,
-  "note": "Oregano (label printed on the cup)"
+  "note": "Oregano (label printed on the cup)",
+  "cup": {
+   "x": 183,
+   "y": 38,
+   "r": 105
+  }
  },
  {
   "file": "upper-2026-11-11-pod9.jpg",
@@ -208,5 +248,95 @@
   "expected": null,
   "confirmed": false,
   "note": "lower camera: dots vertical and washed out"
+ },
+ {
+  "file": "upper-2026-11-26-pod1.jpg",
+  "camera": "upper",
+  "slot": 1,
+  "box": {
+   "x": 97.4,
+   "y": 92.5,
+   "w": 252.7,
+   "h": 252.7
+  },
+  "expected": "o|hh",
+  "confirmed": false,
+  "note": "Thyme, moved from slot 2; whole cup in view",
+  "cup": {
+   "x": 220,
+   "y": 222,
+   "r": 95
+  }
+ },
+ {
+  "file": "upper-2026-11-26-pod2.jpg",
+  "camera": "upper",
+  "slot": 2,
+  "box": {
+   "x": 141.1,
+   "y": 153.7,
+   "w": 394.9,
+   "h": 394.9
+  },
+  "expected": "o||o",
+  "confirmed": false,
+  "note": "Oregano, moved from slot 8; whole cup in view",
+  "cup": {
+   "x": 394,
+   "y": 340,
+   "r": 141
+  }
+ },
+ {
+  "file": "upper-2026-11-26-pod6.jpg",
+  "camera": "upper",
+  "slot": 6,
+  "box": {
+   "x": 126.6,
+   "y": 126.0,
+   "w": 326.4,
+   "h": 326.4
+  },
+  "expected": null,
+  "confirmed": false,
+  "note": "Upright Spinach (label printed on the cup), turned a quarter turn: dots down the left of the opening, solid dot at the bottom; fourth ring between a bar and a half fill: must stay unknown"
+ },
+ {
+  "file": "lower-2026-11-26-pod17.jpg",
+  "camera": "lower",
+  "slot": 17,
+  "box": {
+   "x": 135.7,
+   "y": 134.0,
+   "w": 358.0,
+   "h": 358.0
+  },
+  "expected": "o|||",
+  "confirmed": false,
+  "note": "Italian Parsley (label printed on the cup); whole cup in view",
+  "cup": {
+   "x": 413,
+   "y": 334,
+   "r": 151
+  }
+ },
+ {
+  "file": "lower-2026-11-26-pod19.jpg",
+  "camera": "lower",
+  "slot": 19,
+  "box": {
+   "x": 92.6,
+   "y": 96.6,
+   "w": 263.2,
+   "h": 263.2
+  },
+  "expected": "o|h|",
+  "confirmed": false,
+  "note": "turned so the dots run up the right of the opening, solid dot at the top; seen at a steep angle",
+  "cup": {
+   "x": 240,
+   "y": 204,
+   "r": 105
+  }
  }
 ]

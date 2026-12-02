@@ -173,13 +173,26 @@ pub fn read_codes(bytes: &[u8], pods: &BTreeMap<u32, Rect>) -> Result<CodesRespo
     let decoded = started.elapsed();
     let img = &d.image;
     let damaged = has_zero_filled_rows(img, ROW_STRIDE);
+    let boxes: Vec<(u32, Rect)> = pods
+        .iter()
+        .map(|(slot, r)| (*slot, r.to_pixels(img.width, img.height)))
+        .collect();
     let pods = if damaged {
         Vec::new()
     } else {
-        pods.iter()
-            .map(|(slot, r)| PodCode {
-                slot: *slot,
-                read: dotcode::read(img, &r.to_pixels(img.width, img.height)),
+        boxes
+            .iter()
+            .map(|(slot, r)| {
+                let read = dotcode::read(img, r);
+                PodCode {
+                    slot: *slot,
+                    read: if read.widened && !nearest_box(&read, &boxes).is_some_and(|s| s == *slot) {
+                        // Found further round the box, on a cup nearer another pod's: that pod's code.
+                        DotCode::none()
+                    } else {
+                        read
+                    },
+                }
             })
             .collect()
     };
@@ -194,6 +207,20 @@ pub fn read_codes(bytes: &[u8], pods: &BTreeMap<u32, Rect>) -> Result<CodesRespo
             read: (started.elapsed() - decoded).as_millis() as u64,
         },
     })
+}
+
+/// The pod whose box centre is nearest the cup a read measured, in pixels.
+fn nearest_box(read: &DotCode, boxes: &[(u32, Rect)]) -> Option<u32> {
+    let [from, to] = [read.dots.first()?, read.dots.last()?];
+    let cup = dotcode::cup_box(*from, *to);
+    let (cx, cy) = (cup.x + cup.w / 2.0, cup.y + cup.h / 2.0);
+    boxes
+        .iter()
+        .min_by(|a, b| {
+            let d = |r: &Rect| (r.x + r.w / 2.0 - cx).hypot(r.y + r.h / 2.0 - cy);
+            d(&a.1).total_cmp(&d(&b.1))
+        })
+        .map(|(slot, _)| *slot)
 }
 
 #[cfg(test)]
@@ -316,5 +343,36 @@ mod tests {
         };
         let r = read_codes(&ppm(&img), &pods).unwrap();
         assert!(r.damaged && r.pods.is_empty());
+    }
+
+    #[test]
+    fn a_code_found_further_round_a_box_is_kept_only_when_its_cup_is_nearest_that_box() {
+        let still = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/dotcodes/upper-2026-11-11-pod6.jpg"
+        ))
+        .unwrap();
+        let d = decode(&still, Scale::Fixed(1), &BTreeMap::new(), &[]).unwrap();
+        let (w, h) = (d.width as f64, d.height as f64);
+        // pod 6's box moved most of a box right, off its cup.
+        let off = Rect {
+            x: (53.6 + 0.6 * 326.3) / w,
+            y: -130.0 / h,
+            w: 326.3 / w,
+            h: 326.4 / h,
+        };
+        let r = read_codes(&still, &BTreeMap::from([(6, off)])).unwrap();
+        let read = &r.pods[0].read;
+        assert_eq!(read.code.as_deref(), Some("oo||"));
+        assert!(read.widened);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["pods"][0]["widened"], true);
+        assert!(json["pods"][0]["suggested"]["w"].as_f64().unwrap() > 0.5);
+        assert!(json["pods"][0]["line"]["angle"].is_number());
+        // With another pod's box on that cup, the code is that pod's.
+        let r = read_codes(&still, &BTreeMap::from([(6, off), (7, read.suggested.unwrap())])).unwrap();
+        assert_eq!(r.pods[0].read, DotCode::none());
+        assert_eq!(r.pods[1].read.code.as_deref(), Some("oo||"));
+        assert!(!r.pods[1].read.widened);
     }
 }
