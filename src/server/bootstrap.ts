@@ -135,6 +135,7 @@ export function createCore(o: CoreOptions): Core {
     care.start()
     captures.start(o.store.settings.get().captureIntervalMin)
     podCodes.start(() => o.now?.() ?? new Date(), () => o.store.settings.get().timezone)
+    // A no-op unless the interval changed, so other settings keep the cadence.
     events.subscribe((e) => {
       if (e.kind === 'mutation' && e.path === 'settings') captures.start(o.store.settings.get().captureIntervalMin)
     })
