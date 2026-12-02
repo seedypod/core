@@ -284,6 +284,18 @@ export const podCodeReads = sqliteTable('pod_code_reads', {
   ts: text().notNull(),
 })
 
+/** Each pod's box as its dot codes measure it, and how many pod-ID reads in a row agreed (#224). */
+export const podBoxReads = sqliteTable('pod_box_reads', {
+  slot: integer().primaryKey(),
+  camera: text({ enum: ['upper', 'lower'] }).notNull(),
+  x: real().notNull(),
+  y: real().notNull(),
+  w: real().notNull(),
+  h: real().notNull(),
+  reads: integer().notNull(),
+  ts: text().notNull(),
+})
+
 /** Autopilot rules (ADR-0020); the AST lives in JSON columns validated by zod at the API. */
 export const automations = sqliteTable('automations', {
   id: integer().primaryKey({ autoIncrement: true }),

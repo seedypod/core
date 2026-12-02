@@ -48,6 +48,19 @@ describe('PodCodeService (#224)', () => {
     expect(store.podCodes.reads().map(r => [r.slot, r.camera, r.code])).toEqual([[6, 'upper', 'oo||'], [9, 'upper', null], [16, 'lower', 'o|hh']])
   })
 
+  it('keeps the box each code measures, counting the reads in a row that agree', async () => {
+    const box = { x: 0.4, y: 0.4, w: 0.1, h: 0.13 }
+    const reader = vi.fn<CodeReader>(async () => ({ ...codes({}), pods: [{ slot: 6, code: 'oo||', confidence: 0.9, dots: [], suggested: box }, { slot: 2, code: null, confidence: 0.2, dots: [] }] }))
+    const { store, svc } = rig(reader)
+    await svc.readCamera('upper')
+    await svc.readCamera('upper')
+    expect(store.podCodes.boxes()).toEqual([{ slot: 6, camera: 'upper', ...box, reads: 2, ts: '2026-11-11T21:01:00.000Z' }])
+    // A podvision from before boxes were measured leaves them alone.
+    reader.mockResolvedValueOnce(codes({ 6: 'oo||' }))
+    await svc.readCamera('upper')
+    expect(store.podCodes.boxes()[0]?.reads).toBe(2)
+  })
+
   it('uses the owner\'s calibrated boxes', async () => {
     const reader = vi.fn<CodeReader>(async () => codes({}))
     const { store, svc } = rig(reader)

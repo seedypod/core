@@ -480,6 +480,32 @@ describe('pod codes (#224)', () => {
     expect(ctx.store.podCodes.pairs()).toEqual([])
   })
 
+  it('offers the box a pod\'s dot code measures once two reads agree, and using it is a calibration', async () => {
+    const measured = { x: 0.5, y: 0.45, w: 0.1, h: 0.13 }
+    let box = measured
+    const { c, ctx } = codesCore(async (_b, regions) => (regions[6]
+      ? { ...answer([{ slot: 6, code: 'oo||' }, { slot: 9, code: null }]), pods: [{ slot: 6, code: 'oo||', confidence: 0.9, dots: [], suggested: box, widened: true }, { slot: 9, code: null, confidence: 0.1, dots: [] }] }
+      : answer([])))
+    const suggested = async () => (await c.vision.regions()).map(r => r.suggested.map(s => s.slot))
+    expect(await suggested()).toEqual([[], []])
+    await c.vision.readPodCodes()
+    // One read is not enough.
+    expect(await suggested()).toEqual([[], []])
+    expect(ctx.store.podCodes.boxes()).toMatchObject([{ slot: 6, camera: 'upper', reads: 1 }])
+    await c.vision.readPodCodes()
+    const [upper] = await c.vision.regions()
+    expect(upper?.suggested).toEqual([{ slot: 6, ...measured, reads: 2, ts: '2026-11-11T21:00:00.000Z' }])
+    // A read elsewhere starts the count again.
+    box = { ...measured, x: 0.2 }
+    await c.vision.readPodCodes()
+    expect(await suggested()).toEqual([[], []])
+
+    // Using it is the ordinary calibration.
+    const used = await c.vision.setRegions({ camera: 'upper', regions: [{ slot: 6, ...measured }] })
+    expect(used.regions.find(r => r.slot === 6)).toEqual({ slot: 6, ...measured, moved: true })
+    expect(ctx.store.settings.get().podRegions).toEqual({ upper: { 6: measured } })
+  })
+
   it('builds the Share pod codes link from the catalog pairs, for the browser to open (#259)', async () => {
     const { c, ctx } = codesCore(async () => answer([{ slot: 6, code: 'oo||' }, { slot: 7, code: 'o|hh' }, { slot: 8, code: null }]))
     expect(await c.vision.podCodeShare()).toEqual({ url: null, pairs: [], skipped: [], crops: [] })

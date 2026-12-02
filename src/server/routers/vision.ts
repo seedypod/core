@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 import { daysSinceSowing } from '../../scheduler/pumpPlan'
 import { localTime } from '../../scheduler/time'
-import { LABEL_SOURCES, POD_CODE, POD_LABELS, type Pod, type PodLabel, type PodLabelCursor, type PodLabelSource } from '../../store/types'
+import { LABEL_SOURCES, POD_CODE, POD_LABELS, type Pod, type PodBoxRead, type PodLabel, type PodLabelCursor, type PodLabelSource } from '../../store/types'
 import { podCodeViews } from '../../vision/podCodes'
 import { podOrder, swapPodRecords } from '../../vision/podOrder'
 import { shareablePairs, shareUrl, unitFingerprint } from '../../vision/shareCodes'
@@ -11,6 +11,7 @@ import { agreement } from '../../vision/agreement'
 import { podTrends } from '../../vision/analyze'
 import { POD_STATE_ID } from '../../vision/podState'
 import { boxesOff } from '../../vision/boxesOff'
+import { steadyBoxes } from '../../vision/boxSuggestions'
 import { seenEmpty } from '../../vision/seenEmpty'
 import { suggestLabel, type Suggestion } from '../../vision/suggestLabel'
 import { CAMERAS, cameraOf, cameraSlots, clampRegion, DEFAULT_REGIONS, podRegions, type Camera, type PodRegions, type RegionCalibration } from '../../vision/regions'
@@ -93,11 +94,18 @@ const Result = z.object({
 })
 const CameraName = z.enum(['upper', 'lower'])
 const Region = z.object({ slot: z.number().int(), x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().gt(0).max(1), h: z.number().gt(0).max(1) })
-const CameraRegions = z.object({ camera: CameraName, calibrated: z.boolean(), regions: z.array(Region.extend({ moved: z.boolean() })), removed: z.array(z.number().int()) })
+const CameraRegions = z.object({
+  camera: CameraName,
+  calibrated: z.boolean(),
+  regions: z.array(Region.extend({ moved: z.boolean() })),
+  removed: z.array(z.number().int()),
+  /** Boxes the pods' dot codes measure, where two pod-ID reads in a row agree (#224); whether one differs enough to offer is the client's call. */
+  suggested: z.array(Region.extend({ reads: z.number().int(), ts: z.string() })),
+})
 type OwnRegions = NonNullable<RegionCalibration[Camera]>
 
-/** One camera's boxes as rows, each marked moved when it isn't the measured default; removed boxes are listed apart. */
-function regionRows(camera: Camera, own: OwnRegions | undefined) {
+/** One camera's boxes as rows, each marked moved when it isn't the measured default; removed boxes are listed apart, and the dot codes' boxes too. */
+function regionRows(camera: Camera, own: OwnRegions | undefined, measured: PodBoxRead[]) {
   const boxes = podRegions(camera, { [camera]: own })
   const slots = cameraSlots(camera)
   return {
@@ -105,6 +113,7 @@ function regionRows(camera: Camera, own: OwnRegions | undefined) {
     calibrated: !!own && Object.keys(own).length > 0,
     regions: slots.filter(slot => boxes[slot]).map(slot => ({ slot, ...(boxes[slot] as PodRegions[number]), moved: !!own?.[slot] })),
     removed: slots.filter(slot => !boxes[slot]),
+    suggested: steadyBoxes(measured, camera),
   }
 }
 
@@ -477,11 +486,12 @@ export const visionRouter = router({
       return { swapped: order.recordSwaps, unresolved: order.recordsUnresolved }
     }),
   regions: publicProcedure
-    .meta({ openapi: { method: 'GET', path: '/vision/regions', tags: ['vision'], summary: 'Each pod\'s box on each camera\'s stills, as fractions of the frame: the measured defaults or the owner\'s calibration' } })
+    .meta({ openapi: { method: 'GET', path: '/vision/regions', tags: ['vision'], summary: 'Each pod\'s box on each camera\'s stills, as fractions of the frame: the measured defaults or the owner\'s calibration; and the boxes the pods\' dot codes measure, once two pod-ID reads agree (#224)' } })
     .output(z.array(CameraRegions))
     .query(({ ctx }) => {
       const own = ctx.store.settings.get().podRegions
-      return CAMERAS.map(c => regionRows(c, own?.[c]))
+      const measured = ctx.store.podCodes.boxes()
+      return CAMERAS.map(c => regionRows(c, own?.[c], measured))
     }),
   setRegions: publicProcedure
     .meta({ openapi: { method: 'PUT', path: '/vision/regions/{camera}', tags: ['vision'], summary: 'Calibrate one camera\'s pod boxes; boxes left out keep their defaults, removed ones aren\'t scored, and null resets the camera' } })
@@ -505,6 +515,6 @@ export const visionRouter = router({
       const all = Object.fromEntries(Object.keys(own).length > 0 ? [...others, [input.camera, own]] : others)
       ctx.store.settings.update({ podRegions: Object.keys(all).length > 0 ? all : null })
       ctx.events.emit({ kind: 'mutation', path: 'regions' })
-      return regionRows(input.camera, own)
+      return regionRows(input.camera, own, ctx.store.podCodes.boxes())
     }),
 })

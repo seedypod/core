@@ -1,5 +1,5 @@
 import type { SensorId } from '../hardware/contract'
-import type { AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, FlashSample, GrowCycle, GrowProtocolState, GrowStage, PlanRow, PlantProfile, Pod, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
+import type { AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, FlashSample, GrowCycle, GrowProtocolState, GrowStage, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import type { AutomationRule } from '../autopilot/types'
 import { DEFAULT_SETTINGS, POD_LABELS, profileKey } from './types'
 
@@ -31,6 +31,7 @@ export class MemoryStore implements Store {
   private readonly dismissalRows = new Map<string, SuggestionDismissal>()
   private readonly codePairs = new Map<string, PodCodePair>()
   private readonly codeReads = new Map<number, PodCodeRead>()
+  private readonly boxReads = new Map<number, PodBoxRead>()
   private readonly tankRows: TankAction[] = []
   private nextTankId = 1
 
@@ -426,6 +427,11 @@ export class MemoryStore implements Store {
     setReads: (camera: 'upper' | 'lower', reads: PodCodeRead[]): void => {
       for (const [slot, r] of this.codeReads) if (r.camera === camera) this.codeReads.delete(slot)
       for (const r of reads) this.codeReads.set(r.slot, { ...r, camera })
+    },
+    boxes: (): PodBoxRead[] => [...this.boxReads.values()].sort((a, b) => a.slot - b.slot).map(b => ({ ...b })),
+    setBoxes: (camera: 'upper' | 'lower', boxes: PodBoxRead[]): void => {
+      for (const [slot, b] of this.boxReads) if (b.camera === camera) this.boxReads.delete(slot)
+      for (const b of boxes) this.boxReads.set(b.slot, { ...b, camera })
     },
   }
 

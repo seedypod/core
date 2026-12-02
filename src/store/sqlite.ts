@@ -9,7 +9,7 @@ import type { SensorId } from '../hardware/contract'
 import type { AutomationRule } from '../autopilot/types'
 import * as t from '../db/schema'
 import { downsample } from './memory'
-import type { AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, PlanRow, PlantProfile, Pod, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
+import type { AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import { DEFAULT_SETTINGS, POD_LABELS, profileKey } from './types'
 
 export interface SqliteStoreOptions {
@@ -474,6 +474,13 @@ export class SqliteStore implements Store {
       this.db.transaction((tx) => {
         tx.delete(t.podCodeReads).where(eq(t.podCodeReads.camera, camera)).run()
         if (reads.length) tx.insert(t.podCodeReads).values(reads.map(r => ({ ...r, camera }))).onConflictDoUpdate({ target: t.podCodeReads.slot, set: { camera, code: sql`excluded.code`, confidence: sql`excluded.confidence`, ts: sql`excluded.ts` } }).run()
+      })
+    },
+    boxes: (): PodBoxRead[] => this.db.select().from(t.podBoxReads).orderBy(asc(t.podBoxReads.slot)).all(),
+    setBoxes: (camera: 'upper' | 'lower', boxes: PodBoxRead[]): void => {
+      this.db.transaction((tx) => {
+        tx.delete(t.podBoxReads).where(eq(t.podBoxReads.camera, camera)).run()
+        if (boxes.length) tx.insert(t.podBoxReads).values(boxes.map(b => ({ ...b, camera }))).onConflictDoUpdate({ target: t.podBoxReads.slot, set: { camera, x: sql`excluded.x`, y: sql`excluded.y`, w: sql`excluded.w`, h: sql`excluded.h`, reads: sql`excluded.reads`, ts: sql`excluded.ts` } }).run()
       })
     },
   }

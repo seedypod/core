@@ -6,11 +6,16 @@
  * with each release (sharedPodCodes.ts) as a stronger guess: an unconfirmed
  * pair is never stored.
  *
+ * Each code also measures its pod's box (boxSuggestions.ts), kept per pod for
+ * Pod bounds to offer.
+ *
  * This runs in the browser demo too, so podvision itself (node-only) is
  * passed in as a `CodeReader`: `podvisionCodeReader` in nativeExecutor.ts.
  */
 import { localTime } from '../scheduler/time'
 import type { PodCodePair, PodCodeRead, Store } from '../store/types'
+import { nextBoxes } from './boxSuggestions'
+import type { Rect } from './greenArea'
 import { CAMERAS, podRegions, type Camera, type PodRegions } from './regions'
 import { lookupCode, sharedPairs, type CodeSource } from './sharedPodCodes'
 
@@ -28,7 +33,16 @@ export interface CodesOutput {
   height: number
   brightness: number
   damaged: boolean
-  pods: Array<{ slot: number, code: string | null, confidence: number, dots: Array<[number, number]> }>
+  pods: Array<{
+    slot: number
+    code: string | null
+    confidence: number
+    dots: Array<[number, number]>
+    /** The box the line of dots puts the pod in, as fractions of the frame; only with a code. Absent from podvision before it measured boxes. */
+    suggested?: Rect | null
+    /** Found further round the box than the box itself: it is likely off its cup. */
+    widened?: boolean
+  }>
   ms: { decode: number, read: number }
 }
 
@@ -102,6 +116,7 @@ export class PodCodeService {
     if (out.brightness < DARK_STILL) throw new Error(`the ${camera} pod-ID still was too dark to read`)
     const reads: PodCodeRead[] = out.pods.map(p => ({ slot: p.slot, camera, code: p.code, confidence: p.confidence, ts: still.ts }))
     this.o.store.podCodes.setReads(camera, reads)
+    this.o.store.podCodes.setBoxes(camera, nextBoxes(camera, this.o.store.podCodes.boxes(), out.pods, still.ts))
     return { camera, ts: still.ts, read: reads.filter(r => r.code).length, error: null }
   }
 
