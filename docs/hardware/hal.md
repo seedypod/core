@@ -80,7 +80,7 @@ prints every key with its default; the important ones:
 | `[button]` | `debounce_ms`, `double_window_ms`, `long_press_ms`, `setup_hold_ms`, `active_low`, `pump_run_s` | 30, 400, 1000, 10000, true, 300 | |
 | `[dosing]` | `enabled` | **false** | Phase 6.3, ADR-0014: off until you turn it on. |
 | `[dosing]` | `ml_per_s`, `default_dose_ml`, `max_single_ml`, `max_daily_ml`, `max_doses_per_day` | 1, 5, 10, 30, 4 | Hard daily cap; lockout after N doses until acknowledged. |
-| `[usb_recovery]` | `enabled`, `boot_wait_s`, `reboot_attempts`, `busy_checks`, `busy_wait_s`, `attempts`, `settle_s` | true, 90, **0**, 20, 60, 2, 20 | See [USB recovery](#usb-recovery) |
+| `[usb_recovery]` | `enabled`, `boot_wait_s`, `reboot_attempts`, `busy_checks`, `busy_wait_s`, `quiet_before_schedule_min`, `core_addr`, `attempts`, `settle_s` | true, 90, **0**, 20, 60, 10, `127.0.0.1:3000`, 2, 20 | See [USB recovery](#usb-recovery) |
 | `[ha]` | `discovery`, `prefix` | true, `homeassistant` | |
 | `[[camera]]` | `name`, `device`, `fallback`, `resolution`, `palette`, `skip_frames` | upper `/dev/seedypod/camera-upper` (fallback `/dev/video0`), lower `/dev/seedypod/camera-lower` (fallback `/dev/video2`), 1280x960, MJPEG, 15 | See [Camera names](#camera-names) |
 | `[[camera]]` | `capture_attempts`, `capture_retry_ms`, `capture_timeout_s`, `inspect_frames` | 3, 1000, 15, true | See [Stills](#stills) |
@@ -564,6 +564,15 @@ It won't reboot:
 
 - While the pump or a doser is running, or the Wi-Fi setup hotspot is up. It looks at
   `hald`'s `/state`, and if `hald` can't say, that counts as running.
+- While core has a watering, a dose or a light change (on, off, or a dim step) due
+  within `quiet_before_schedule_min` (10 by default), or a light ramp under way. The
+  schedule is core's, so it asks core's `GET /api/system/schedule-ahead?minutes=N` at
+  `core_addr`, and the journal says why it waited ("a watering is due at 08:00"). The
+  doses counted are Autopilot rules that dose, water or set the light at a time of day.
+  If core can't be reached, or its clock isn't set yet, that counts as something
+  due. `quiet_before_schedule_min = 0` doesn't ask. If core runs on another machine,
+  set `core_addr` to it; with an API key set there, that machine has to let this one
+  in, or it never reboots.
 - During an update or a restore: `install`, `install-hal` and the restore helper
   each keep a file in `/run/seedypod-busy` while they run. It's in `/run`, so one that
   died mid-way is cleared by the next boot and can't hold reboots for good.
@@ -588,6 +597,13 @@ are pending that test. **Don't rebind the USB controller:** binding `dwc_otg` ag
 segfaults the kernel, and a hung kernel leaves the pump's GPIO as it was.
 `rebind_controller` did that once; it now has no effect, and stays only so a
 `hal.toml` that sets it loads.
+
+To turn reboots on, add to `/etc/seedypod/hal.toml`:
+
+```toml
+[usb_recovery]
+reboot_attempts = 2
+```
 
 To test on a unit, with the pump off, set `reboot_attempts` above 0 under
 `[usb_recovery]` in `hal.toml`, then empty the bus and run it by hand. It reboots:

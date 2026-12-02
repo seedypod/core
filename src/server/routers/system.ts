@@ -6,6 +6,7 @@ import { Check, systemChecks } from '../checks'
 import { LoginSummary, loginSummary } from '../loginSummary'
 import { publicProcedure, router } from '../trpc'
 import { summariseBootLog } from '../bootLog'
+import { scheduledAhead } from '../../scheduler/ahead'
 
 /** Matches src/logging/policy.ts, which the browser demo can't import. */
 const MAX_DEBUG_MINUTES = 240
@@ -61,4 +62,19 @@ export const systemRouter = router({
     .meta({ openapi: { method: 'GET', path: '/system/login-summary', tags: ['system'], summary: 'What the SSH login screen shows beside the logo, flat, with ages in seconds' } })
     .output(LoginSummary)
     .query(({ ctx }) => loginSummary(ctx)),
+  scheduleAhead: publicProcedure
+    .meta({ openapi: { method: 'GET', path: '/system/schedule-ahead', tags: ['system'], summary: 'The first watering, dose or light change in the next few minutes, or one under way; hald asks before it reboots for the USB hub' } })
+    .input(z.object({ minutes: z.number().int().min(0).max(1440).default(10) }))
+    .output(z.object({
+      /** False until the clock can be believed (no RTC, NTP hasn't answered): then `next` may be wrong. */
+      clockSet: z.boolean(),
+      next: z.object({ kind: z.enum(['pump', 'dose', 'light']), at: z.string(), local: z.string(), inMin: z.number(), says: z.string() }).nullable(),
+    }))
+    .query(({ ctx, input }) => {
+      const settings = ctx.store.settings.get()
+      return {
+        clockSet: ctx.clockTrusted?.() ?? true,
+        next: scheduledAhead({ schedules: ctx.store.schedules.list(), rules: ctx.store.automations.list(), autopilotOn: settings.autopilotEnabled, timezone: settings.timezone, now: ctx.now?.() ?? new Date(), minutes: input.minutes }),
+      }
+    }),
 })

@@ -11,8 +11,9 @@
 //! That is off by default (`reboot_attempts = 0`) until the timing is proved. The
 //! count is on the card, written and synced first, and only resets when the hub is
 //! seen, so nothing here can loop: no count, no reboot. It won't reboot while the
-//! pump, a doser or the setup hotspot is in use, during an update or a restore, or
-//! before an image's first boot has finished.
+//! pump, a doser or the setup hotspot is in use, while core has a watering, a dose or
+//! a light change due within `quiet_before_schedule_min`, during an update or a
+//! restore, or before an image's first boot has finished.
 //!
 //! The daemon itself is unprivileged, so it only watches, and raises
 //! `camera_missing` once the bus is still empty after recovery must be over.
@@ -22,7 +23,7 @@
 //! not affected.
 
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -232,9 +233,20 @@ fn reset_reboots(state_dir: &Path) {
     }
 }
 
+/// Whether a reboot now would cut something short: `running` for what's on now,
+/// `scheduled` for what core has due soon, in its words.
+pub struct Asks<R, S> {
+    pub running: R,
+    pub scheduled: S,
+}
+
 /// What a reboot would cut short right now, if anything. Not knowing counts: this
 /// only reboots on a clear no.
-fn in_the_way(root: &Path, running: &mut impl FnMut() -> Result<bool, String>) -> Option<String> {
+fn in_the_way<R, S>(root: &Path, asks: &mut Asks<R, S>) -> Option<String>
+where
+    R: FnMut() -> Result<bool, String>,
+    S: FnMut() -> Result<Option<String>, String>,
+{
     if let Some(why) = setup_pending(root) {
         return Some(why.to_owned());
     }
@@ -242,27 +254,35 @@ fn in_the_way(root: &Path, running: &mut impl FnMut() -> Result<bool, String>) -
     if busy.is_ok_and(|mut files| files.next().is_some()) {
         return Some("an update or a restore is running".to_owned());
     }
-    match running() {
-        Ok(false) => None,
-        Ok(true) => Some("the pump, a doser or the setup hotspot is in use".to_owned()),
-        Err(e) => Some(format!("can't tell if the pump is running: {e}")),
+    match (asks.running)() {
+        Ok(false) => {}
+        Ok(true) => return Some("the pump, a doser or the setup hotspot is in use".to_owned()),
+        Err(e) => return Some(format!("can't tell if the pump is running: {e}")),
+    }
+    match (asks.scheduled)() {
+        Ok(due) => due,
+        Err(e) => Some(format!("can't tell what's scheduled: {e}")),
     }
 }
 
 /// Wait until nothing is in the way, up to the limit. Setup is looked at here too: a
 /// new card's first boot is usually still going when this first looks.
-fn wait_until_clear(
+fn wait_until_clear<R, S>(
     boot: &Boot,
     cfg: &UsbRecovery,
     sleep: &mut impl FnMut(Duration),
-    running: &mut impl FnMut() -> Result<bool, String>,
-) -> Result<(), String> {
+    asks: &mut Asks<R, S>,
+) -> Result<(), String>
+where
+    R: FnMut() -> Result<bool, String>,
+    S: FnMut() -> Result<Option<String>, String>,
+{
     let mut last = String::new();
     for check in 0..=cfg.busy_checks {
         if check > 0 {
             sleep(Duration::from_secs(cfg.busy_wait_s));
         }
-        match in_the_way(boot.root, running) {
+        match in_the_way(boot.root, asks) {
             None => return Ok(()),
             Some(why) => last = why,
         }
@@ -271,12 +291,16 @@ fn wait_until_clear(
 }
 
 /// Ask for a reboot if it is safe to, with the count saved first.
-fn reboot_for_hub(
+fn reboot_for_hub<R, S>(
     boot: &Boot,
     cfg: &UsbRecovery,
     sleep: &mut impl FnMut(Duration),
-    running: &mut impl FnMut() -> Result<bool, String>,
-) -> Recovery {
+    asks: &mut Asks<R, S>,
+) -> Recovery
+where
+    R: FnMut() -> Result<bool, String>,
+    S: FnMut() -> Result<Option<String>, String>,
+{
     if cfg.reboot_attempts == 0 {
         return Recovery::GaveUp { reboots: 0 };
     }
@@ -290,8 +314,8 @@ fn reboot_for_hub(
     if done >= cfg.reboot_attempts {
         return Recovery::GaveUp { reboots: done };
     }
-    let clear = wait_until_clear(boot, cfg, sleep, running);
-    // A hub can enumerate late while a pump, update or setup keeps us waiting.
+    let clear = wait_until_clear(boot, cfg, sleep, asks);
+    // A hub can enumerate late while a pump, a schedule, an update or setup keeps us waiting.
     // Recheck before spending a reboot, including when the busy wait timed out.
     match bus_state(boot.sysfs) {
         BusState::Populated => {
@@ -317,12 +341,16 @@ fn reboot_for_hub(
 
 /// After `boot_wait_s`, deal with an empty bus. Every step runs at most once, and
 /// nothing here repeats within a boot: the unit has no `Restart=`.
-pub fn recover(
+pub fn recover<R, S>(
     boot: &Boot,
     cfg: &UsbRecovery,
     sleep: &mut impl FnMut(Duration),
-    running: &mut impl FnMut() -> Result<bool, String>,
-) -> Recovery {
+    asks: &mut Asks<R, S>,
+) -> Recovery
+where
+    R: FnMut() -> Result<bool, String>,
+    S: FnMut() -> Result<Option<String>, String>,
+{
     if !cfg.enabled {
         return Recovery::NoAction("disabled".into());
     }
@@ -360,7 +388,7 @@ pub fn recover(
             }
         }
     }
-    reboot_for_hub(boot, cfg, sleep, running)
+    reboot_for_hub(boot, cfg, sleep, asks)
 }
 
 /// Whether `/state`'s JSON has the pump or a doser on.
@@ -382,26 +410,68 @@ fn hald_addr(http_bind: &str) -> Result<SocketAddr, String> {
     Ok(addr)
 }
 
-/// Ask this unit's hald. Its HTTP is all this process can see of the engine.
-pub fn pump_or_dose_running(http_bind: &str) -> Result<bool, String> {
-    let addr = hald_addr(http_bind)?;
-    let timeout = Duration::from_secs(5);
-    let mut stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("hald: {e}"))?;
+/// One GET, and the body of a 200. HTTP/1.0, so the reply is never chunked; `who`
+/// names the other end in errors.
+fn http_get(addr: SocketAddr, path: &str, who: &str, timeout: Duration) -> Result<String, String> {
+    let mut stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{who}: {e}"))?;
     stream
         .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
     stream
-        .write_all(b"GET /state HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-        .map_err(|e| format!("hald: {e}"))?;
+        .write_all(format!("GET {path} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n").as_bytes())
+        .map_err(|e| format!("{who}: {e}"))?;
     let mut response = String::new();
     stream
         .read_to_string(&mut response)
-        .map_err(|e| format!("hald: {e}"))?;
-    let (head, body) = response.split_once("\r\n\r\n").ok_or("hald sent no body")?;
-    if !head.starts_with("HTTP/1.1 200") {
-        return Err(format!("hald said {}", head.lines().next().unwrap_or_default()));
+        .map_err(|e| format!("{who}: {e}"))?;
+    let (head, body) = response
+        .split_once("\r\n\r\n")
+        .ok_or(format!("{who} sent no body"))?;
+    let status = head.lines().next().unwrap_or_default();
+    if !(status.starts_with("HTTP/1.") && status.split(' ').nth(1) == Some("200")) {
+        return Err(format!("{who} said {status}"));
     }
-    actuators_running(body)
+    Ok(body.to_owned())
+}
+
+/// Ask this unit's hald. Its HTTP is all this process can see of the engine.
+pub fn pump_or_dose_running(http_bind: &str) -> Result<bool, String> {
+    let body = http_get(hald_addr(http_bind)?, "/state", "hald", Duration::from_secs(5))?;
+    actuators_running(&body)
+}
+
+/// What `/api/system/schedule-ahead` says is due, in core's words. A clock core
+/// doesn't trust yet can't say, and neither can an answer this doesn't follow.
+fn schedule_ahead(body: &str) -> Result<Option<String>, String> {
+    let ahead: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("bad schedule-ahead: {e}"))?;
+    if ahead["clockSet"] != serde_json::Value::Bool(true) {
+        return Err("core's clock isn't set yet".to_owned());
+    }
+    match ahead.get("next").ok_or("no next in schedule-ahead")? {
+        serde_json::Value::Null => Ok(None),
+        next => Ok(Some(
+            next["says"]
+                .as_str()
+                .map_or_else(|| "something is scheduled soon".to_owned(), str::to_owned),
+        )),
+    }
+}
+
+/// Ask core whether a watering, a dose or a light change is due within `minutes`,
+/// or a light ramp is under way. The schedule lives there, not in hald. A cold core
+/// on a Pi Zero can be slow to answer its first request, hence the longer wait.
+pub fn scheduled_soon(core_addr: &str, minutes: u64) -> Result<Option<String>, String> {
+    if minutes == 0 {
+        return Ok(None);
+    }
+    let addr = core_addr
+        .to_socket_addrs()
+        .map_err(|e| format!("{core_addr}: {e}"))?
+        .next()
+        .ok_or(format!("{core_addr}: no address"))?;
+    let path = format!("/api/system/schedule-ahead?minutes={minutes}");
+    schedule_ahead(&http_get(addr, &path, "core", Duration::from_secs(15))?)
 }
 
 fn hotspot_in(active_connections: &str) -> bool {
@@ -575,6 +645,8 @@ mod tests {
             reboot_attempts: 0,
             busy_checks: 2,
             busy_wait_s: 60,
+            quiet_before_schedule_min: 10,
+            core_addr: "127.0.0.1:3000".into(),
             rebind_controller: false,
         }
     }
@@ -588,7 +660,15 @@ mod tests {
             uptime,
             has_cameras: true,
         };
-        recover(&boot, cfg, sleep, &mut || Ok(false))
+        recover(&boot, cfg, sleep, &mut quiet())
+    }
+
+    /// Nothing running, and nothing due.
+    fn quiet() -> Asks<impl FnMut() -> Result<bool, String>, impl FnMut() -> Result<Option<String>, String>> {
+        Asks {
+            running: || Ok(false),
+            scheduled: || Ok(None),
+        }
     }
 
     fn written(root: &Path, file: &str) -> Option<String> {
@@ -837,6 +917,21 @@ mod tests {
         cfg: &UsbRecovery,
         running: &mut impl FnMut() -> Result<bool, String>,
     ) -> Recovery {
+        boot_asking(
+            root,
+            cfg,
+            &mut Asks {
+                running,
+                scheduled: || Ok(None),
+            },
+        )
+    }
+
+    fn boot_asking<R, S>(root: &Path, cfg: &UsbRecovery, asks: &mut Asks<R, S>) -> Recovery
+    where
+        R: FnMut() -> Result<bool, String>,
+        S: FnMut() -> Result<Option<String>, String>,
+    {
         let boot = Boot {
             sysfs: root,
             state_dir: root,
@@ -844,7 +939,7 @@ mod tests {
             uptime: Duration::from_secs(600),
             has_cameras: true,
         };
-        recover(&boot, cfg, &mut |_| {}, running)
+        recover(&boot, cfg, &mut |_| {}, asks)
     }
 
     fn counted(root: &Path) -> Option<String> {
@@ -903,7 +998,7 @@ mod tests {
                 plug_in(&hub_appears, "1-1");
             }
         };
-        let got = recover(&what, &on, &mut sleep, &mut || Ok(false));
+        let got = recover(&what, &on, &mut sleep, &mut quiet());
         assert_eq!(got, Recovery::Recovered { attempts: 1 });
         assert_eq!(counted(&root), None);
         let _ = std::fs::remove_dir_all(root);
@@ -924,6 +1019,84 @@ mod tests {
         // The first look and one per wait, and no more.
         assert_eq!(looks, 3);
         assert_eq!(counted(&root), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn something_due_soon_holds_the_reboot_then_this_boot_goes_without() {
+        let root = fake_sysfs("due", "dwc_otg");
+        let mut asked = 0;
+        let got = boot_asking(
+            &root,
+            &reboot_cfg(),
+            &mut Asks {
+                running: || Ok(false),
+                scheduled: || {
+                    asked += 1;
+                    Ok(Some("a watering is due at 08:00".into()))
+                },
+            },
+        );
+        assert_eq!(got, Recovery::NotRebooting("a watering is due at 08:00".into()));
+        // The first look and one per wait, as for the pump.
+        assert_eq!(asked, 3);
+        assert_eq!(counted(&root), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn once_nothing_is_due_the_reboot_goes_ahead() {
+        let root = fake_sysfs("due-passed", "dwc_otg");
+        let mut asked = 0;
+        let got = boot_asking(
+            &root,
+            &reboot_cfg(),
+            &mut Asks {
+                running: || Ok(false),
+                scheduled: || {
+                    asked += 1;
+                    Ok((asked < 3).then(|| "a light ramp is under way".to_owned()))
+                },
+            },
+        );
+        assert_eq!(got, Recovery::Reboot { attempt: 1, limit: 4 });
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn not_knowing_whats_scheduled_is_the_same_as_something_due() {
+        let root = fake_sysfs("due-unknown", "dwc_otg");
+        let got = boot_asking(
+            &root,
+            &reboot_cfg(),
+            &mut Asks {
+                running: || Ok(false),
+                scheduled: || Err("core: connection refused".into()),
+            },
+        );
+        assert_eq!(
+            got,
+            Recovery::NotRebooting("can't tell what's scheduled: core: connection refused".into())
+        );
+        assert_eq!(counted(&root), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn core_is_only_asked_once_the_pump_is_off() {
+        let root = fake_sysfs("due-pump", "dwc_otg");
+        let got = boot_asking(
+            &root,
+            &reboot_cfg(),
+            &mut Asks {
+                running: || Ok(true),
+                scheduled: || panic!("the pump already says no"),
+            },
+        );
+        assert_eq!(
+            got,
+            Recovery::NotRebooting("the pump, a doser or the setup hotspot is in use".into())
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -989,7 +1162,7 @@ mod tests {
                 std::fs::remove_file(&marker).unwrap();
             }
         };
-        let got = recover(&what, &reboot_cfg(), &mut sleep, &mut || Ok(false));
+        let got = recover(&what, &reboot_cfg(), &mut sleep, &mut quiet());
         assert_eq!(got, Recovery::Reboot { attempt: 2, limit: 4 });
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1015,7 +1188,7 @@ mod tests {
                 std::fs::write(&unit_env, "HAL_UNIT_ID=u1\n").unwrap();
             }
         };
-        let got = recover(&what, &reboot_cfg(), &mut sleep, &mut || Ok(false));
+        let got = recover(&what, &reboot_cfg(), &mut sleep, &mut quiet());
         assert_eq!(got, Recovery::Reboot { attempt: 1, limit: 4 });
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1067,7 +1240,7 @@ mod tests {
                 uptime: Duration::from_secs(600),
                 has_cameras: true,
             };
-            recover(&what, &reboot_cfg(), &mut |_| {}, &mut || Ok(false))
+            recover(&what, &reboot_cfg(), &mut |_| {}, &mut quiet())
         };
         // Can't be written.
         let got = on_missing_dir(&root.join("no-such-dir"));
@@ -1128,9 +1301,11 @@ mod tests {
             uptime: Duration::from_secs(600),
             has_cameras: false,
         };
-        let got = recover(&what, &reboot_cfg(), &mut |_| {}, &mut || {
-            panic!("no need to look")
-        });
+        let mut asks = Asks {
+            running: || panic!("no need to look"),
+            scheduled: || panic!("no need to ask"),
+        };
+        let got = recover(&what, &reboot_cfg(), &mut |_| {}, &mut asks);
         assert_eq!(got, Recovery::NotRebooting("no cameras configured".into()));
         assert_eq!(counted(&root), None);
         let _ = std::fs::remove_dir_all(root);
@@ -1215,6 +1390,49 @@ mod tests {
             .unwrap()
             .port();
         assert!(pump_or_dose_running(&format!("0.0.0.0:{free}")).is_err());
+    }
+
+    #[test]
+    fn cores_answer_says_whats_due_and_anything_unclear_is_a_cant_tell() {
+        assert_eq!(schedule_ahead(r#"{"clockSet":true,"next":null}"#), Ok(None));
+        let due = r#"{"clockSet":true,"next":{"kind":"pump","at":"2026-12-02T08:00:00.000Z","local":"08:00","inMin":5,"says":"a watering is due at 08:00"}}"#;
+        assert_eq!(schedule_ahead(due), Ok(Some("a watering is due at 08:00".into())));
+        assert_eq!(
+            schedule_ahead(r#"{"clockSet":true,"next":{"kind":"light"}}"#),
+            Ok(Some("something is scheduled soon".into()))
+        );
+        assert_eq!(
+            schedule_ahead(r#"{"clockSet":false,"next":null}"#),
+            Err("core's clock isn't set yet".into())
+        );
+        assert!(schedule_ahead(r#"{"clockSet":true}"#).is_err());
+        assert!(schedule_ahead(r#"{"next":null}"#).is_err());
+        assert!(schedule_ahead("not json").is_err());
+    }
+
+    #[test]
+    fn asks_core_over_http_unless_the_window_is_off() {
+        let addr = serve_once("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"clockSet\":true,\"next\":{\"says\":\"the lights go off at 22:00\"}}")
+            .replace("0.0.0.0", "127.0.0.1");
+        assert_eq!(
+            scheduled_soon(&addr, 10),
+            Ok(Some("the lights go off at 22:00".into()))
+        );
+        let addr = serve_once("HTTP/1.1 404 Not Found\r\n\r\n").replace("0.0.0.0", "127.0.0.1");
+        assert!(scheduled_soon(&addr, 10)
+            .unwrap_err()
+            .contains("core said HTTP/1.1 404"));
+        let free = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        assert!(scheduled_soon(&format!("127.0.0.1:{free}"), 10)
+            .unwrap_err()
+            .starts_with("core: "));
+        assert!(scheduled_soon("no-port", 10).is_err());
+        // 0 turns the question off: nothing is asked, not even a bad address.
+        assert_eq!(scheduled_soon("no-port", 0), Ok(None));
     }
 
     #[test]

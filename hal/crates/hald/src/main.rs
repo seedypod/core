@@ -165,9 +165,12 @@ async fn main() -> anyhow::Result<()> {
             uptime: usb::uptime().unwrap_or_default(),
             has_cameras: !cfg.camera.is_empty(),
         };
-        let recovery = usb::recover(&boot, &cfg.usb_recovery, &mut std::thread::sleep, &mut || {
-            usb::in_use(&cfg.http_bind)
-        });
+        let usb_cfg = &cfg.usb_recovery;
+        let mut asks = usb::Asks {
+            running: || usb::in_use(&cfg.http_bind),
+            scheduled: || usb::scheduled_soon(&usb_cfg.core_addr, usb_cfg.quiet_before_schedule_min),
+        };
+        let recovery = usb::recover(&boot, usb_cfg, &mut std::thread::sleep, &mut asks);
         if let Some(came_up) = recovery.hub_came_up() {
             if let Err(e) = usb::record_boot(&cfg.state_dir, came_up) {
                 warn!(%e, "couldn't record this boot's USB hub");

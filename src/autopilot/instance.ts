@@ -13,7 +13,7 @@ import { ActionRefused, AutopilotEngine } from './engine'
 import { liveSignals } from './signals'
 import type { DayOfWeek } from './types'
 
-const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+export const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 /** Runs older than this are pruned (checked hourly). */
 const RUN_RETENTION_DAYS = 30
 

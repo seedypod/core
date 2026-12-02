@@ -111,6 +111,16 @@ export function refollowSun(store: Store, now: Date, autoHours?: SunHours): stri
   return changed
 }
 
+/** The schedules that run on `weekday` (0 = Monday), as the tick sees them. */
+export function runningOn(schedules: Schedule[], weekday: number): Schedule[] {
+  return schedules.filter(s => s.enabled && dayEnabled(s.days, weekday))
+}
+
+/** The pump schedules among `running` that fire at `minute`. */
+export function pumpsDue(running: Schedule[], minute: number): Array<Schedule & { spec: PumpSpec }> {
+  return running.filter((s): s is Schedule & { spec: PumpSpec } => s.kind === 'pump' && (s.spec as PumpSpec).minute === minute)
+}
+
 export interface TickResult {
   lightTarget: number | null
   pumpFired: string[]
@@ -148,7 +158,7 @@ export class Scheduler {
     const lt = localTime(now, settings.timezone)
     // Sunrise and sunset move a minute or two a day; a curve following them moves with them.
     for (const id of refollowSun(store, now, this.deps.autoHours?.())) this.deps.events.emit({ kind: 'schedule', action: 'changed', id })
-    const schedules = store.schedules.list().filter(s => s.enabled && dayEnabled(s.days, lt.weekday))
+    const schedules = runningOn(store.schedules.list(), lt.weekday)
 
     const lightTarget = curveTarget(schedules, lt.minute)
     if (this.deps.light) {
@@ -170,8 +180,7 @@ export class Scheduler {
 
     // Pump: fire once per schedule/day/minute.
     const pumpFired: string[] = []
-    for (const s of schedules.filter((s): s is Schedule & { spec: PumpSpec } => s.kind === 'pump')) {
-      if (s.spec.minute !== lt.minute) continue
+    for (const s of pumpsDue(schedules, lt.minute)) {
       // Unrecorded, so a slot the wrong clock lands on is free to fire at the right time.
       if (this.deps.clockTrusted?.() === false) {
         this.log(`pump schedule ${s.name} skipped: the clock isn't set yet`)
