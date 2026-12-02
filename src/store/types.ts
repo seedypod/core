@@ -350,6 +350,23 @@ export interface PodCodeRead {
   ts: string
 }
 
+/**
+ * Where a pod's dot codes put its box (fractions of the frame), from its
+ * camera's pod-ID stills: the latest read's box, and how many reads in a row
+ * have put it there.
+ */
+export interface PodBoxRead {
+  slot: number
+  camera: 'upper' | 'lower'
+  x: number
+  y: number
+  w: number
+  h: number
+  reads: number
+  /** When the latest pod-ID still that agreed was taken. */
+  ts: string
+}
+
 /** One sample of the SD card's sectors-written counter; `bytes` were written since the previous sample. */
 export interface FlashSample { ts: string, sectors: number, bytes: number }
 
@@ -511,6 +528,10 @@ export interface Store {
     reads(): PodCodeRead[]
     /** Replace one camera's reads with a new pod-ID still's. */
     setReads(camera: 'upper' | 'lower', reads: PodCodeRead[]): void
+    /** Every pod's box as its dot codes measure it, by slot. */
+    boxes(): PodBoxRead[]
+    /** Replace one camera's measured boxes. */
+    setBoxes(camera: 'upper' | 'lower', boxes: PodBoxRead[]): void
   }
   automations: {
     list(): Automation[]

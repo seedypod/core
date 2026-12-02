@@ -525,6 +525,20 @@ for (const [name, make] of impls) {
       ])
       store.podCodes.setReads('lower', [])
       expect(store.podCodes.reads().map(r => r.slot)).toEqual([1])
+
+      // The boxes the codes measure, kept per camera the same way.
+      const box = { x: 0.1, y: 0.2, w: 0.1, h: 0.13 }
+      expect(store.podCodes.boxes()).toEqual([])
+      store.podCodes.setBoxes('upper', [{ slot: 6, camera: 'upper', ...box, reads: 1, ts: 'a' }, { slot: 2, camera: 'upper', ...box, reads: 2, ts: 'a' }])
+      store.podCodes.setBoxes('lower', [{ slot: 17, camera: 'lower', ...box, reads: 3, ts: 'b' }])
+      expect(store.podCodes.boxes().map(b => [b.slot, b.reads])).toEqual([[2, 2], [6, 1], [17, 3]])
+      store.podCodes.setBoxes('upper', [{ slot: 6, camera: 'upper', ...box, x: 0.3, reads: 2, ts: 'c' }])
+      expect(store.podCodes.boxes()).toEqual([
+        { slot: 6, camera: 'upper', ...box, x: 0.3, reads: 2, ts: 'c' },
+        { slot: 17, camera: 'lower', ...box, reads: 3, ts: 'b' },
+      ])
+      store.podCodes.setBoxes('lower', [])
+      expect(store.podCodes.boxes().map(b => b.slot)).toEqual([6])
     })
 
     it('pod labels list in code-unit order, as SQLite compares text', () => {

@@ -15,6 +15,30 @@ export function nudge(r: Rect, mode: 'move' | 'size', dx: number, dy: number): R
   return clampRegion({ ...r, w: Math.min(1 - r.x, r.w + dx), h: Math.min(1 - r.y, r.h + dy) })
 }
 
+/**
+ * Boxes the pods' dot codes measure (#224), dashed, where they differ from the
+ * pod's own; each can be used in its place.
+ */
+export function SuggestedBoxes({ boxes, onAccept }: { boxes: PodRegions, onAccept: (slot: number) => void }) {
+  return (
+    <div className="pointer-events-none absolute inset-0" data-testid="suggested-boxes">
+      {Object.entries(boxes).map(([slot, r]) => (
+        <div key={slot} data-suggested={slot} className="absolute border-[1.5px] border-dashed border-pod-ok" style={{ left: at(r.x), top: at(r.y), width: at(r.w), height: at(r.h) }}>
+          <button
+            type="button"
+            aria-label={`Use suggested box for pod ${slot}`}
+            className="pointer-events-auto absolute bottom-0 left-0 cursor-pointer whitespace-nowrap rounded-tr-[4px] border-0 bg-pod-ok px-1 font-mono text-[10px] leading-[14px] text-inverse"
+            onPointerDown={e => e.stopPropagation()}
+            onClick={() => onAccept(Number(slot))}
+          >
+            {`${slot} · Use suggested`}
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 interface Drag { slot: number, mode: 'move' | 'size', x0: number, y0: number, start: Rect, width: number, height: number }
 
 /**

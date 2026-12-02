@@ -16,6 +16,10 @@
 //! Every step has a margin, and the code's confidence is the smallest of them.
 //! Below [`MIN_CONFIDENCE`] no code is given: a small or steeply angled pod comes
 //! back unknown rather than as a wrong code.
+//!
+//! The line of dots also says where the cup is: its opening sits a set number
+//! of line lengths above the line, so each code read comes with a measured box
+//! for its pod ([`cup_box`]), which core offers in place of a box that is off.
 
 use serde::Serialize;
 
@@ -59,14 +63,40 @@ pub struct DotCode {
     /// The five dots' centres in frame pixels, far end first, solid dot last;
     /// empty when no line of dots was found.
     pub dots: Vec<[f64; 2]>,
+    /// The line of dots in fractions of the frame; None when none was found.
+    pub line: Option<DotLine>,
+    /// The pod's box as this read measures it, in fractions of the frame
+    /// ([`cup_box`]); only with a code, since a line read with no confidence
+    /// may be something else's.
+    pub suggested: Option<Rect>,
+    /// The box itself showed no code, so the reader looked further around it
+    /// ([`WIDE`]): the box is likely off its cup.
+    pub widened: bool,
+}
+
+/// Where the line of dots lies, in fractions of the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct DotLine {
+    /// The far end's dot.
+    pub from: [f64; 2],
+    /// The solid dot.
+    pub to: [f64; 2],
+    /// From the far end to the solid dot, in degrees clockwise from the
+    /// frame's x axis (0–360), measured in pixels.
+    pub angle: f64,
+    /// A dot's mean width and height.
+    pub dot: [f64; 2],
 }
 
 impl DotCode {
-    fn none() -> Self {
+    pub(crate) fn none() -> Self {
         DotCode {
             code: None,
             confidence: 0.0,
             dots: Vec::new(),
+            line: None,
+            suggested: None,
+            widened: false,
         }
     }
 }
@@ -84,15 +114,38 @@ impl Gray {
     }
 }
 
-/// Where the reader looks, relative to the box: the dots are near its bottom edge.
+/// Where the reader looks, relative to the box (left, top, right, bottom): the
+/// dots are near its bottom edge.
 const SEARCH: (f64, f64, f64, f64) = (0.15, 0.05, 0.15, 0.35);
+/// Where it looks when the box shows no code: far enough round it to find the
+/// dots of a cup the box sits beside, up to about two thirds of a box off, and
+/// no further, since past that they are as likely a neighbour's.
+/// `read_codes` drops a read here whose cup is nearer another pod's box.
+pub const WIDE: (f64, f64, f64, f64) = (0.5, 0.35, 0.5, 0.6);
 /// A dot is roughly this fraction of the box's width across.
 const DOT_PER_BOX: f64 = 0.05;
 
 /// Read the dot code under one pod. `pod` is its box in pixels of `img`, which
 /// should be the full-size still: at 1280×960 the dots are too small to read.
+/// When the box shows no code, look again further round it ([`WIDE`]).
 pub fn read(img: &Rgb, pod: &Rect) -> DotCode {
-    let (left, top, right, bottom) = SEARCH;
+    let r = read_within(img, pod, SEARCH);
+    if r.code.is_some() {
+        return r;
+    }
+    let wide = read_within(img, pod, WIDE);
+    if wide.code.is_some() {
+        DotCode {
+            widened: true,
+            ..wide
+        }
+    } else {
+        r
+    }
+}
+
+fn read_within(img: &Rgb, pod: &Rect, search: (f64, f64, f64, f64)) -> DotCode {
+    let (left, top, right, bottom) = search;
     let x0 = (pod.x - left * pod.w).max(0.0) as usize;
     let y0 = (pod.y - top * pod.h).max(0.0) as usize;
     let x1 = ((pod.x + (1.0 + right) * pod.w).max(0.0) as usize).min(img.width);
@@ -122,13 +175,80 @@ pub fn read(img: &Rgb, pod: &Rect) -> DotCode {
             None => confidence = 0.0,
         }
     }
+    let code = (confidence >= MIN_CONFIDENCE).then_some(code);
+    let dots: Vec<[f64; 2]> = rings
+        .iter()
+        .map(|(b, _)| [b.cx + x0 as f64, b.cy + y0 as f64])
+        .collect();
+    let (from, to) = (dots[0], dots[4]);
+    let (fw, fh) = (img.width as f64, img.height as f64);
+    let dot = [
+        rings.iter().map(|(b, _)| 2.0 * b.a).sum::<f64>() / 5.0,
+        rings.iter().map(|(b, _)| 2.0 * b.b).sum::<f64>() / 5.0,
+    ];
+    let line = DotLine {
+        from: [round4(from[0] / fw), round4(from[1] / fh)],
+        to: [round4(to[0] / fw), round4(to[1] / fh)],
+        angle: ((to[1] - from[1])
+            .atan2(to[0] - from[0])
+            .to_degrees()
+            .rem_euclid(360.0)
+            * 10.0)
+            .round()
+            / 10.0,
+        dot: [round4(dot[0] / fw), round4(dot[1] / fh)],
+    };
+    let suggested = code.is_some().then(|| {
+        let b = cup_box(from, to);
+        Rect {
+            x: round4(b.x / fw),
+            y: round4(b.y / fh),
+            w: round4(b.w / fw),
+            h: round4(b.h / fh),
+        }
+    });
     DotCode {
-        code: (confidence >= MIN_CONFIDENCE).then_some(code),
+        code,
         confidence: (confidence * 100.0).round() / 100.0,
-        dots: rings
-            .iter()
-            .map(|(b, _)| [b.cx + x0 as f64, b.cy + y0 as f64])
-            .collect(),
+        dots,
+        line: Some(line),
+        suggested,
+        widened: false,
+    }
+}
+
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+/// How far the cup's centre is from the middle of the line of dots, in line
+/// lengths (far end to solid dot's centre): square to the line, towards the opening.
+pub const CENTRE_OFFSET: f64 = 1.0;
+/// The cup's radius, in line lengths.
+pub const CUP_RADIUS: f64 = 1.35;
+/// A box is this many cup radii across, as the measured ones are (`SPAN` in src/vision/regions.ts).
+pub const SPAN: f64 = 2.6;
+
+/// The box a line of dots puts its pod in, in pixels: square, centred on the
+/// cup. The dots sit below the opening with the solid dot on the right as the
+/// cup is upright, so the opening is a quarter turn anticlockwise (in the
+/// frame, y down) from the direction far end to solid dot, whichever way the
+/// pod is turned. The constants are fitted on the fixtures' cups, measured by
+/// eye (`fixtures/dotcodes/cases.json`, `cup`): the centre lands within 6 % of
+/// a box of the cup's on average, 14 % at worst (a cup seen steeply side-on).
+pub fn cup_box(from: [f64; 2], to: [f64; 2]) -> Rect {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let len = dx.hypot(dy).max(1e-9);
+    let (ux, uy) = (dx / len, dy / len);
+    let (nx, ny) = (uy, -ux);
+    let cx = (from[0] + to[0]) / 2.0 + nx * CENTRE_OFFSET * len;
+    let cy = (from[1] + to[1]) / 2.0 + ny * CENTRE_OFFSET * len;
+    let side = SPAN * CUP_RADIUS * len;
+    Rect {
+        x: cx - side / 2.0,
+        y: cy - side / 2.0,
+        w: side,
+        h: side,
     }
 }
 
@@ -436,6 +556,17 @@ mod tests {
         pod: Rect,
         expected: Option<String>,
         confirmed: bool,
+        /// The cup as measured by eye on the crop, for every case with a
+        /// code: the centre of its face (or of the opening where the crop
+        /// cuts the face off) and its radius, across the face's long axis.
+        cup: Option<Cup>,
+    }
+
+    #[derive(Deserialize)]
+    struct Cup {
+        x: f64,
+        y: f64,
+        r: f64,
     }
 
     fn cases() -> Vec<Case> {
@@ -494,6 +625,116 @@ mod tests {
                 assert!(r.confidence < MIN_CONFIDENCE);
             }
         }
+    }
+
+    /// How far the read's box is from the cup measured by eye: its centre's
+    /// distance as a fraction of the measured box's side, and its side over the measured one's.
+    fn box_error(c: &Case) -> (f64, f64) {
+        let cup = c.cup.as_ref().expect("a case with a code has its cup measured");
+        let img = load(&c.file);
+        let b = read(&img, &c.pod)
+            .suggested
+            .expect("a code comes with a box")
+            .to_pixels(img.width, img.height);
+        let side = SPAN * cup.r;
+        let off = (b.x + b.w / 2.0 - cup.x).hypot(b.y + b.h / 2.0 - cup.y);
+        (off / side, b.w / side)
+    }
+
+    #[test]
+    fn every_read_puts_its_box_on_the_cup_measured_by_eye() {
+        let read: Vec<_> = cases().into_iter().filter(|c| c.expected.is_some()).collect();
+        assert!(read.len() >= 10);
+        let mut centre = 0.0;
+        for c in &read {
+            let (off, side) = box_error(c);
+            assert!(off < 0.15, "{}: centre off by {off:.2} of a box", c.file);
+            assert!(
+                (side - 1.0).abs() < 0.2,
+                "{}: side {side:.2} of the cup's",
+                c.file
+            );
+            centre += off;
+        }
+        let mean = centre / read.len() as f64;
+        assert!(mean < 0.08, "mean centre error {mean:.3} of a box");
+    }
+
+    #[test]
+    fn the_box_sits_square_to_the_line_on_the_opening_side_whichever_way_the_pod_is_turned() {
+        let len = 100.0;
+        let at = |from: [f64; 2], to: [f64; 2]| {
+            let b = cup_box(from, to);
+            [b.x + b.w / 2.0, b.y + b.h / 2.0]
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        let up = CENTRE_OFFSET * len;
+        // Upright: solid dot on the right, the opening above.
+        assert!(near(at([0.0, 0.0], [len, 0.0]), [50.0, -up]));
+        // Upside down: solid dot on the left, the opening below.
+        assert!(near(at([len, 0.0], [0.0, 0.0]), [50.0, up]));
+        // A quarter turn clockwise: dots down the left, solid dot at the bottom, the opening to the right.
+        assert!(near(at([0.0, 0.0], [0.0, len]), [up, 50.0]));
+        // And anticlockwise: dots up the right, solid dot at the top, the opening to the left.
+        assert!(near(at([0.0, len], [0.0, 0.0]), [-up, 50.0]));
+        let b = cup_box([0.0, 0.0], [len, 0.0]);
+        assert!((b.w - SPAN * CUP_RADIUS * len).abs() < 1e-9 && b.w == b.h);
+    }
+
+    #[test]
+    fn a_read_reports_its_line_in_fractions_of_the_frame() {
+        let c = cases()
+            .into_iter()
+            .find(|c| c.file == "upper-2026-11-11-pod6.jpg")
+            .unwrap();
+        let img = load(&c.file);
+        let r = read(&img, &c.pod);
+        let line = r.line.unwrap();
+        let (w, h) = (img.width as f64, img.height as f64);
+        assert!((line.from[0] * w - r.dots[0][0]).abs() < 0.1 && (line.to[1] * h - r.dots[4][1]).abs() < 0.1);
+        // Nearly level, far end on the left.
+        assert!(line.angle < 10.0 || line.angle > 350.0, "{}", line.angle);
+        assert!(line.dot[0] * w > 10.0 && line.dot[1] * h > 10.0);
+        assert!(!r.widened);
+    }
+
+    #[test]
+    fn a_box_beside_its_cup_finds_the_code_further_round_and_says_so() {
+        let (mut moved, mut found, mut widened) = (0, 0, 0);
+        for c in cases().iter().filter(|c| c.expected.is_some()) {
+            let img = load(&c.file);
+            let near = read(&img, &c.pod)
+                .suggested
+                .unwrap()
+                .to_pixels(img.width, img.height);
+            // Over half a box to either side, or up: the dots are mostly outside where the reader first looks.
+            for (dx, dy) in [(-0.6, 0.0), (0.6, 0.0), (0.0, -0.45)] {
+                let off = Rect {
+                    x: c.pod.x + dx * c.pod.w,
+                    y: c.pod.y + dy * c.pod.h,
+                    ..c.pod
+                };
+                moved += 1;
+                let r = read(&img, &off);
+                let Some(b) = r.suggested else { continue };
+                found += 1;
+                assert_eq!(r.code, c.expected, "{} moved {dx}, {dy}", c.file);
+                assert_eq!(r.widened, read_within(&img, &off, SEARCH).code.is_none());
+                widened += usize::from(r.widened);
+                // The same cup, whichever box found it.
+                let b = b.to_pixels(img.width, img.height);
+                assert!(
+                    (b.x - near.x).hypot(b.y - near.y) < 0.05 * near.w,
+                    "{} moved {dx}, {dy}",
+                    c.file
+                );
+            }
+        }
+        // The crops cut off much of the frame round each box, so the first look still finds most.
+        assert!(
+            found == moved && widened * 3 >= moved,
+            "{found} of {moved} found, {widened} further round"
+        );
     }
 
     #[test]

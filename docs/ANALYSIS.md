@@ -52,6 +52,10 @@ Gardyn Home 3.0's stills, one box per cup centred on its opening
 them over the stills, each with its dashed middle third, so you can see what
 each pod is scored on.
 
+Where a pod's dot code was read, its line of dots measures the box too
+([Dot codes](#dot-codes)): **Pod bounds** draws that box dashed when it differs
+from the pod's, and **Use suggested** moves the pod's box there.
+
 If your camera sits a little differently, press **Edit boxes** in that view.
 Drag a box onto its pod's cup, and drag its corner to fit the plant. You can
 also focus a box and move it with the arrow keys, or resize it with Shift and
@@ -540,7 +544,24 @@ for example `oo||` for open, open, bar, bar. Every step has a margin and the
 confidence is the smallest one. Below 0.5 there is no code: a pod that is too
 small, too steep, or has a mark that is none of these (a bar along the line,
 two solid dots) comes back unknown, never as a guess. The output gives each
-pod's `code` (or `null`), `confidence`, and the five dots' centres.
+pod's `code` (or `null`), `confidence`, and the five dots' centres. When the
+box itself shows no code, the reader looks again further round it (half a box
+to each side, a third above, 0.6 below) and says so with `widened`; a code
+found there is dropped when its cup is nearer another pod's box.
+
+The line of dots also says where the cup is. Its opening sits one line length
+(far end to solid dot) from the middle of the line, square to it on the side
+the solid dot's quarter turn points to: above when the solid dot is on the
+right, whichever way the pod is turned. The cup's radius is 1.35 line lengths,
+so each code comes with a `suggested` box, square and 2.6 radii across like the
+measured ones, and the line's `line` (ends, angle and dot size, as fractions of
+the frame). On the fixtures, measured by eye, the box's centre lands 6 % of a
+box from the cup's on average, 14 % at worst on a cup seen steeply side-on.
+Core keeps each pod's latest box; once two reads in a row agree (centres within
+a tenth of a box, sizes within 15 %), **Pod bounds** draws it dashed where it
+differs from the pod's box (overlap under 0.6, or the centre a quarter of a box
+off), with **Use suggested** per pod and **Use all suggested** per camera.
+Using one is an ordinary calibration; nothing moves without you.
 
 The test crops are in `hal/crates/podvision/fixtures/dotcodes` with
 `cases.json`: what each pod reads as by eye, and `confirmed: false` until the
