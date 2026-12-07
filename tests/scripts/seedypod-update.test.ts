@@ -156,6 +156,7 @@ writeFileSync('node_modules/fresh', '')
     SEEDYPOD_UPDATE_HEALTH_TIMEOUT: '15',
     SEEDYPOD_UPDATE_POLL_MS: '50',
     SEEDYPOD_UPDATE_SBIN: join(dir, 'sbin'),
+    SEEDYPOD_UPDATE_BIN: join(dir, 'bin'),
     SEEDYPOD_UPDATE_COMPILE_CACHE: join(dir, 'cache/compile-cache'),
     SEEDYPOD_UPDATE_BUSY: join(dir, 'run/seedypod-busy'),
     SEEDYPOD_UPDATE_SHARE: join(dir, 'share'),
@@ -409,6 +410,26 @@ describe('updating', () => {
     release(tree(NEW, { 'scripts/login-logo/login-logo': `logo ${NEW}` }))
     expect((await run('--now')).out).toMatchObject({ ok: true })
     expect(existsSync(join(dir, 'share/login-logo'))).toBe(false)
+  })
+
+  it('brings seedypod-info and seedypod-logs along, to an install from before they existed too', async () => {
+    const bin = (n: string) => join(dir, 'bin', n)
+    put(join(dir, 'bin'), { 'seedypod-info': 'old info' })
+    release(tree(NEW, { 'scripts/seedypod-info': `info ${NEW}`, 'scripts/seedypod-logs': `logs ${NEW}` }))
+    expect((await run('--now')).out).toMatchObject({ ok: true })
+    expect(readFileSync(bin('seedypod-info'), 'utf8')).toBe(`info ${NEW}`)
+    expect(readFileSync(bin('seedypod-logs'), 'utf8')).toBe(`logs ${NEW}`)
+    expect(statSync(bin('seedypod-logs')).mode & 0o777).toBe(0o755)
+    expect(existsSync(bin('seedypod-logs.new'))).toBe(false)
+  })
+
+  it('keeps the old seedypod-info when the update rolls back, and adds none from a release without one', async () => {
+    put(join(dir, 'bin'), { 'seedypod-info': 'old info' })
+    release(tree(NEW, { 'server/dist/index.js': 'core broken', 'scripts/seedypod-info': `info ${NEW}` }))
+    envs.SEEDYPOD_UPDATE_HEALTH_TIMEOUT = '1'
+    expect((await run('--now')).out).toMatchObject({ code: 'rolled-back' })
+    expect(readFileSync(join(dir, 'bin/seedypod-info'), 'utf8')).toBe('old info')
+    expect(existsSync(join(dir, 'bin/seedypod-logs'))).toBe(false)
   })
 
   it('leaves the version file alone where scripts/install never wrote one', async () => {

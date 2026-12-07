@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# seedypod-logs: seedypod-info, then core's journal. Follows by default; a time
+# window prints that stretch and stops. --hal adds hald and its USB recovery to
+# the same timeline. --bundle writes all of it, with the kernel's USB lines, to
+# one text file to attach to a bug report, and prints the file's path.
+#
+# Needs no sudo on a login that can read the journal (Raspberry Pi OS puts the
+# first user in adm). The journal is in RAM on a unit, so it holds this boot
+# only: the boot-log lines in seedypod-info are what survives a reboot.
+# Everything goes through seedypod-info --redact, so no Wi-Fi names, addresses or
+# keys come out.
+#   SEEDYPOD_LOGS_DIR   where --bundle writes (/tmp)
+set -o pipefail
+usage="Usage: seedypod-logs [--hal] [--since TIME] [--until TIME] [--bundle]"
+info="$(dirname "$0")/seedypod-info"
+ALL=(seedypod-core hald seedypod-usb-recover)
+# A bundle has to stay small enough to paste.
+BUNDLE_LINES=1000
+KERNEL_LINES=300
+
+units=(seedypod-core)
+window=()
+bundle=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --hal) units=("${ALL[@]}"); shift ;;
+    --since|--until)
+      if [ "$#" -lt 2 ] || [ -z "$2" ] || [[ "$2" == --* ]]; then
+        echo "Missing value for $1" >&2; exit 2
+      fi
+      window+=("$1" "$2"); shift 2 ;;
+    --bundle) bundle=1; shift ;;
+    --no-pager) shift ;; # Always off, so the output can be copied.
+    -h|--help) echo "$usage"; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; echo "$usage" >&2; exit 2 ;;
+  esac
+done
+
+journal=1
+if ! command -v journalctl >/dev/null 2>&1; then
+  journal=0
+  journalctl() { echo "- (journalctl isn't installed)"; }
+fi
+# journalctl checks the window's times before anything is printed or written.
+if [ "${#window[@]}" -gt 0 ] && ! journalctl "${window[@]}" --lines=0 --no-pager >/dev/null; then
+  echo "Cannot read the journal for that time window." >&2
+  exit 2
+fi
+unit_args() { local u; for u in "$@"; do printf -- '-u\n%s.service\n' "$u"; done; }
+
+if [ "$bundle" = 0 ]; then
+  args=()
+  while IFS= read -r arg; do args+=("$arg"); done < <(unit_args "${units[@]}")
+  "$info"
+  echo
+  if [ "${#window[@]}" -gt 0 ]; then journalctl "${args[@]}" "${window[@]}" --no-pager 2>&1 | "$info" --redact
+  else journalctl "${args[@]}" -f --no-pager 2>&1 | "$info" --redact
+  fi
+  exit
+fi
+
+# The kernel's USB lines: dmesg where this login may read it, else the journal's copy.
+kernel_usb() {
+  local out
+  if out="$(dmesg 2>/dev/null)" && [ -n "$out" ]; then :
+  elif [ "$journal" = 1 ] && out="$(journalctl -k -b --no-pager 2>/dev/null)" && [ -n "$out" ]; then :
+  else
+    echo "- (the kernel log isn't readable from this login; add: sudo dmesg | grep -i usb)"
+    return
+  fi
+  printf '%s\n' "$out" | grep -iE 'usb|dwc_otg|dwc2|uvc|hprt0|under-?voltage' | tail -n "$KERNEL_LINES"
+}
+
+dir="${SEEDYPOD_LOGS_DIR:-/tmp}"
+out="$dir/seedypod-logs-$(date +%Y%m%d-%H%M%S).txt"
+# noclobber: never write through a file or link someone left under this name.
+if ! (set -C; : > "$out") 2>/dev/null; then
+  echo "Cannot write $out" >&2
+  exit 1
+fi
+{
+  echo "seedypod-logs --bundle, $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  "$info"
+  for unit in "${ALL[@]}"; do
+    if [ "${#window[@]}" -gt 0 ]; then
+      printf '\n=== journal: %s (%s) ===\n' "$unit" "${window[*]}"
+      journalctl -u "$unit.service" "${window[@]}" --no-pager 2>&1
+    else
+      printf '\n=== journal: %s (this boot, last %s lines) ===\n' "$unit" "$BUNDLE_LINES"
+      journalctl -u "$unit.service" -b -n "$BUNDLE_LINES" --no-pager 2>&1
+    fi | "$info" --redact
+  done
+  printf '\n=== kernel: USB lines (last %s) ===\n' "$KERNEL_LINES"
+  kernel_usb | "$info" --redact
+} >> "$out"
+
+echo "$out"
+{
+  echo "Attach that file to your issue, or paste what's in it."
+  echo "Wi-Fi names, addresses and keys are replaced; read it over before you post it."
+} >&2
