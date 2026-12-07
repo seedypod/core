@@ -1,3 +1,7 @@
 # `cross build --target <t> -p hald` — used by .github/workflows/rust.yml.
 [build]
 pre-build = ["apt-get update && apt-get install -y --no-install-recommends pkg-config"]
+
+# hald's build script reads the commit from here: the container has no `.git`.
+[build.env]
+passthrough = ["HALD_COMMIT"]

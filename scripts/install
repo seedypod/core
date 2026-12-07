@@ -10,6 +10,7 @@
 # lets this user run it with sudo, for that one path, and the update helper
 # (/usr/local/sbin/seedypod-update, ADR-0026) with its fixed arguments only, and
 # podvision (/usr/local/bin/podvision, #191), core's native pod-state runner.
+# seedypod-info and seedypod-logs go in /usr/local/bin for bug reports.
 #   --restore <file|url>  then restore that backup bundle (seedypod-backup-….tar.gz)
 #                         instead of choosing on the Welcome screen
 #   --check               only say whether this machine can run core, and why not
@@ -368,6 +369,19 @@ install_login_logo() {
     && sudo chmod 0644 "$share/logo.frames" "$share/version" "$profile"
 }
 
+# ---- support commands ----------------------------------------------------------
+# seedypod-info and seedypod-logs: what a bug report needs, redacted, with no sudo
+# (docs/DEBUGGING.md). Root-owned copies on every login's PATH, like the login logo.
+# tests/scripts/install.support.test.ts sources this file with SEEDYPOD_LIB_ONLY=1.
+SUPPORT_COMMANDS=(seedypod-info seedypod-logs)
+install_support_commands() {
+  local bin="$ROOT/usr/local/bin" name
+  sudo mkdir -p "$bin" || return 1
+  for name in "${SUPPORT_COMMANDS[@]}"; do
+    sudo install -m 0755 -o root -g root "$PREFIX/scripts/$name" "$bin/$name" || return 1
+  done
+}
+
 # ---- who runs core -----------------------------------------------------------
 # The login that installs it, unless this machine already runs core as another
 # account. The OS image does: its login doesn't exist until first boot, so core has
@@ -619,6 +633,7 @@ HAL_GROUP="$(hal_group)"
 if getent group "$HAL_GROUP" >/dev/null 2>&1; then sudo usermod -aG "$HAL_GROUP" "$CORE_USER"; fi
 
 install_login_logo || warn "   couldn't install the login logo; logins work as before"
+install_support_commands || warn "   couldn't install seedypod-info and seedypod-logs; run them from $PREFIX/scripts"
 
 # NeedDaemonReload catches a unit an interrupted run wrote and never loaded.
 if [ "$FILE_CHANGED" = 1 ] || [ "$(systemctl show -p NeedDaemonReload --value seedypod-core.service 2>/dev/null)" = yes ]; then

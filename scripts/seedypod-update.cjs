@@ -45,6 +45,7 @@ const P = {
   podvision: env('SEEDYPOD_UPDATE_PODVISION') ?? '/usr/local/bin/podvision',
   target: env('SEEDYPOD_UPDATE_TARGET'),
   sbin: env('SEEDYPOD_UPDATE_SBIN') ?? '/usr/local/sbin',
+  bin: env('SEEDYPOD_UPDATE_BIN') ?? '/usr/local/bin',
   compileCache: env('SEEDYPOD_UPDATE_COMPILE_CACHE') ?? '/var/cache/seedypod/compile-cache',
   busy: env('SEEDYPOD_UPDATE_BUSY') ?? '/run/seedypod-busy',
   share: env('SEEDYPOD_UPDATE_SHARE') ?? '/usr/local/share/seedypod',
@@ -63,6 +64,8 @@ const META = path.join(P.previous, 'meta.json')
 const KEEP = name => name === 'data' || name === 'node_modules' || name === '.pnpm-store' || name.startsWith('.env')
 // The SSH login screen's files under P.share (scripts/install's install_login_logo).
 const LOGIN_FILES = ['login-logo', 'login-stats', 'logo.frames']
+// The bug-report commands under P.bin (scripts/install's install_support_commands).
+const SUPPORT_COMMANDS = ['seedypod-info', 'seedypod-logs']
 const REQUIRED = ['server/dist/index.js', 'web/dist/index.html', 'package.json', 'pnpm-lock.yaml', '.git-info', 'scripts/seedypod-update.cjs', 'scripts/seedypod-restore.cjs']
 // A Pi Zero W can take minutes to start core, more with migrations to run.
 const HEALTH_TIMEOUT_S = Number(env('SEEDYPOD_UPDATE_HEALTH_TIMEOUT') ?? 600)
@@ -420,6 +423,29 @@ function markBusy(on) {
   }
 }
 
+/**
+ * Refreshes seedypod-info and seedypod-logs from the checked release, as scripts/install
+ * placed them, and adds them to an install from before they existed. A rollback keeps
+ * the newer ones, which only read.
+ */
+function refreshSupport(from) {
+  for (const n of SUPPORT_COMMANDS) {
+    const src = path.join(from, n)
+    const dest = path.join(P.bin, n)
+    try {
+      if (!fs.existsSync(src)) continue
+      fs.mkdirSync(P.bin, { recursive: true })
+      fs.copyFileSync(src, `${dest}.new`)
+      fs.chmodSync(`${dest}.new`, 0o755)
+      if (isRoot) fs.chownSync(`${dest}.new`, 0, 0)
+      fs.renameSync(`${dest}.new`, dest)
+    }
+    catch (e) {
+      log(`couldn't update ${dest}: ${e.message}`)
+    }
+  }
+}
+
 /** Installs a root helper from the checked release, with this prefix written in. */
 function installHelper(from, name) {
   const dest = path.join(P.sbin, name)
@@ -734,6 +760,10 @@ async function apply() {
     const from = path.join(P.next, 'scripts/login-logo', n)
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(helpers, n))
   }
+  for (const n of SUPPORT_COMMANDS) {
+    const from = path.join(P.next, 'scripts', n)
+    if (fs.existsSync(from)) fs.copyFileSync(from, path.join(helpers, n))
+  }
   const halOnline = !!(await coreAnswer())?.halOnline
 
   // 2. Swap, keeping what it replaces in <prefix>.previous.
@@ -819,6 +849,7 @@ async function apply() {
     }
   }
   refreshLogin(helpers)
+  refreshSupport(helpers)
   pinVersion()
   fs.rmSync(path.join(P.previous, 'db'), { recursive: true, force: true })
   meta.db = false

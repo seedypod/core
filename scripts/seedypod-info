@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# seedypod-info: what a bug report needs to say about this unit, as text that's
+# safe to paste. seedypod-logs prints it above the logs. Needs no sudo.
+#
+# Usage: seedypod-info            print the report
+#        seedypod-info --redact   filter stdin the way the report is filtered
+#
+# Read-only. Versions and the model come from core's and hald's HTTP APIs, the
+# rest from /proc, /sys and the usual tools; a fact whose tool or file is missing
+# reads "unknown" or "-", and nothing here stops the report. It never reads
+# unit.env, and takes only the [usb_recovery] keys from hal.toml. Everything
+# printed goes through redact below: Wi-Fi names, IP and MAC addresses and
+# anything that looks like a key or password are replaced, not left out. This
+# machine's own 127.0.0.1 and 0.0.0.0 stay.
+#   SEEDYPOD_API        host:port of core (127.0.0.1:3000)
+#   SEEDYPOD_HAL_API    host:port of hald (127.0.0.1:3001)
+#   SEEDYPOD_INFO_ROOT  prefix for /proc, /sys, /dev, /etc, /var and /usr (tests)
+root="${SEEDYPOD_INFO_ROOT:-}"
+api="${SEEDYPOD_API:-127.0.0.1:3000}"
+hal_api="${SEEDYPOD_HAL_API:-127.0.0.1:3001}"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- redaction -----------------------------------------------------------------
+# Wi-Fi names this machine knows: the one it's on, and those NetworkManager lists.
+wifi_names() {
+  have iwgetid && iwgetid -r 2>/dev/null
+  have nmcli && nmcli -t -f active,ssid dev wifi 2>/dev/null | sed -e 's/^[^:]*://' -e 's/\\:/:/g'
+}
+# [Kk][Ee][Yy] for key: BSD sed has no case-insensitive flag.
+anycase() {
+  local word=$1 upper out="" i
+  upper="$(printf '%s' "$word" | tr '[:lower:]' '[:upper:]')"
+  for ((i = 0; i < ${#word}; i++)); do out+="[${upper:i:1}${word:i:1}]"; done
+  printf '%s' "$out"
+}
+redact() {
+  local args=(-E) name secret="" word value
+  # Line by line, so that seedypod-logs can follow the journal through it.
+  if sed --version >/dev/null 2>&1; then args+=(-u); else args+=(-l); fi
+  while IFS= read -r name; do
+    # One or two letters would match all over the report.
+    [ "${#name}" -ge 3 ] || continue
+    args+=(-e "s/$(printf '%s' "$name" | sed -e 's/[][\\.*^$/+?(){}|]/\\&/g')/<wifi>/g")
+  done < <(wifi_names)
+  for word in key token secret password passwd psk passphrase authorization; do
+    secret+="${secret:+|}$(anycase "$word")"
+  done
+  value="\"[^\"]*\"|'[^']*'|[^ ,;&\"'}]+"
+  sed "${args[@]}" \
+    -e 's#://[^/@ ]+@#://<redacted>@#g' \
+    -e "s/$(anycase bearer) +[^ ,;\"']+/Bearer <redacted>/g" \
+    -e "s/(($secret)[\"']? *[=:] *)($value)/\\1<redacted>/g" \
+    -e "s/($(anycase ssid)[\"']?( *[=:] *| +))($value)/\\1<wifi>/g" \
+    -e 's/(^|[^0-9A-Fa-f:-])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/\1<mac>/g' \
+    -e 's/(^|[^0-9A-Fa-f:])([0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4}/\1<ip>/g' \
+    -e 's/(^|[^0-9A-Za-z_:])([0-9A-Fa-f]{1,4}:){1,6}(:[0-9A-Fa-f]{1,4}){1,6}/\1<ip>/g' \
+    -e 's/(^|[^0-9A-Za-z_:])([0-9A-Fa-f]{1,4}:){2,7}:/\1<ip>/g' \
+    -e 's/(^|[^0-9.])127\.0\.0\.1([^0-9.]|$)/\1@@loopback@@\2/g' \
+    -e 's/(^|[^0-9.])0\.0\.0\.0([^0-9.]|$)/\1@@any@@\2/g' \
+    -e 's/(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}/\1<ip>/g' \
+    -e 's/@@loopback@@/127.0.0.1/g' -e 's/@@any@@/0.0.0.0/g'
+}
+
+case "${1:-}" in
+  '') ;;
+  --redact) redact; exit 0 ;;
+  -h|--help) echo "Usage: seedypod-info [--redact]"; exit 0 ;;
+  *) echo "Unknown argument: $1" >&2; exit 2 ;;
+esac
+
+# ---- helpers -------------------------------------------------------------------
+section() { printf '\n=== %s ===\n' "$1"; }
+row() { printf '%-14s %s\n' "$1:" "${2:-unknown}"; }
+# The first line of a file, or nothing.
+first() {
+  local line=""
+  [ -r "$1" ] && IFS= read -r line < "$1"
+  printf '%s' "${line//$'\r'/}"
+}
+get() {
+  have curl || return 1
+  curl --silent --fail --max-time 3 --noproxy '*' "http://$1" 2>/dev/null
+}
+# Sets $v to the first field of that name in $json; false when it's null or missing.
+pick() {
+  local re="\"$1\":(\"([^\"]*)\"|[^,}]*)"
+  [[ $json =~ $re ]] || return 1
+  v=${BASH_REMATCH[1]}
+  [ "${v:0:1}" = '"' ] && v=${BASH_REMATCH[2]}
+  v=${v//[^ -~]/}
+  [ -n "$v" ] && [ "$v" != null ]
+}
+# A command's output indented, or one line saying why there's none.
+block() {
+  local out
+  if ! have "$1"; then echo "  - ($1 isn't installed)"; return; fi
+  if out="$("$@" 2>&1)" && [ -n "$out" ]; then printf '%s\n' "$out" | sed 's/^/  /'
+  else echo "  - (${out:-nothing})"
+  fi
+}
+
+report() {
+  local json v
+
+  section "versions"
+  json="$(get "$api/api/system")"
+  if pick coreVersion; then row core "$v"
+  elif v="$(first "$root/usr/local/share/seedypod/version")" && [ -n "$v" ]; then row core "$v (as installed; core isn't answering)"
+  else row core "unknown (core isn't answering)"
+  fi
+  local hald=hald
+  have hald || hald="$root/usr/local/bin/hald"
+  if v="$("$hald" --version 2>/dev/null)" && [ -n "$v" ]; then row hald "${v#hald }"; else row hald; fi
+  if [ -z "$json" ]; then row "hald link"
+  elif pick halOnline && [ "$v" = true ]; then row "hald link" "core hears hald"
+  else row "hald link" "core doesn't hear hald"
+  fi
+  if get "$hal_api/health" >/dev/null; then row "hald http" answering; else row "hald http" "not answering"; fi
+
+  section "unit"
+  if pick model; then row model "$v"; else row model; fi
+  if [ -r "$root/proc/device-tree/model" ]; then row board "$(tr -d '\0' < "$root/proc/device-tree/model")"; else row board; fi
+  v=""
+  while IFS='=' read -r key value; do
+    [ "$key" = PRETTY_NAME ] && v=${value//\"/}
+  done < "$root/etc/os-release" 2>/dev/null
+  row os "$v"
+  row kernel "$(uname -srm 2>/dev/null)"
+  local secs
+  secs="$(first "$root/proc/uptime")"
+  secs=${secs%%[. ]*}
+  if [[ $secs =~ ^[0-9]+$ ]]; then row uptime "$((secs / 86400))d $((secs % 86400 / 3600))h $((secs % 3600 / 60))m (${secs} s)"; else row uptime; fi
+  # Bit 0 is under-voltage now, bit 16 under-voltage since boot (docs/DEBUGGING.md).
+  v="$(first "$root/sys/devices/platform/soc/soc:firmware/get_throttled")"
+  if [ -n "$v" ]; then row throttled "0x${v#0x}"
+  elif have vcgencmd && v="$(vcgencmd get_throttled 2>/dev/null)" && [ -n "$v" ]; then row throttled "${v#throttled=}"
+  else row throttled
+  fi
+  v="$(first "$root/sys/class/thermal/thermal_zone0/temp")"
+  if [[ $v =~ ^[0-9]+$ ]]; then row temperature "$((v / 1000)).$((v % 1000 / 100)) C"; else row temperature; fi
+
+  section "usb"
+  echo "lsusb:"
+  block lsusb
+  echo "lsusb -t:"
+  block lsusb -t
+  # The board's one USB controller, as hald's platform_controller finds it.
+  local controller="" c n=0
+  for c in "$root"/sys/bus/platform/devices/*.usb; do
+    [ -e "$c" ] || continue
+    controller=$c
+    n=$((n + 1))
+  done
+  [ "$n" = 1 ] || controller=""
+  row controller "${controller##*/}"
+  # 0x00001c00 is the stuck SE1 state (docs/hardware/hal.md#usb-recovery).
+  v=""
+  [ -n "$controller" ] && [ -r "$controller/hprt0" ] && v="$(tr '\n' ' ' < "$controller/hprt0" 2>/dev/null)"
+  row hprt0 "${v% }"
+  echo "power (control / runtime_status):"
+  local dev any=""
+  for dev in "$root"/sys/bus/usb/devices/*; do
+    [ -r "$dev/power/control" ] || continue
+    any=1
+    v="$(first "$dev/idVendor"):$(first "$dev/idProduct")"
+    [ "$v" = : ] && v=-
+    printf '  %-10s %-10s %s / %s  %s\n' "${dev##*/}" "$v" "$(first "$dev/power/control")" "$(first "$dev/power/runtime_status")" "$(first "$dev/product")"
+  done
+  [ -n "$any" ] || echo "  - (no USB devices in /sys)"
+
+  section "cameras"
+  echo "/dev/seedypod:"
+  if [ -d "$root/dev/seedypod" ]; then block ls -l "$root/dev/seedypod"; else echo "  - (no /dev/seedypod)"; fi
+  v=""
+  for dev in "$root"/dev/video*; do [ -e "$dev" ] && v+="${v:+ }${dev##*/}"; done
+  row "video nodes" "${v:--}"
+  if [ -e "$root/etc/udev/rules.d/70-seedypod-cameras.rules" ]; then row "camera rules" present; else row "camera rules" "absent (70-seedypod-cameras.rules)"; fi
+
+  # hald's defaults (UsbRecovery in hal/crates/hald/src/config.rs), with what
+  # hal.toml sets over them; tests/scripts/seedypod-logs.test.ts holds the two together.
+  section "usb_recovery"
+  local conf="$root/etc/seedypod/hal.toml" set="" pair key
+  if [ -r "$conf" ]; then
+    set="$(awk '
+      /^[[:space:]]*\[/ { on = ($0 ~ /^[[:space:]]*\[usb_recovery\][[:space:]]*(#.*)?$/); next }
+      on && /^[[:space:]]*[A-Za-z_]+[[:space:]]*=/ {
+        key = $0; sub(/[[:space:]]*=.*/, "", key); sub(/^[[:space:]]+/, "", key)
+        value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*#.*/, "", value); sub(/[[:space:]]+$/, "", value)
+        print key "=" value
+      }' "$conf" 2>/dev/null)"
+  else
+    echo "  (hal.toml isn't readable: hald's defaults)"
+  fi
+  for pair in enabled=true boot_wait_s=90 attempts=2 settle_s=20 reboot_attempts=0 busy_checks=20 busy_wait_s=60 \
+    quiet_before_schedule_min=10 'core_addr="127.0.0.1:3000"' rebind_controller=false; do
+    key=${pair%%=*}
+    if v="$(printf '%s\n' "$set" | sed -n "s/^$key=//p" | tail -n 1)" && [ -n "$v" ]; then printf '  %s = %s  (hal.toml)\n' "$key" "$v"
+    else printf '  %s = %s\n' "$key" "${pair#*=}"
+    fi
+  done
+
+  section "services"
+  local unit active enabled
+  for unit in seedypod-core hald seedypod-usb-recover mosquitto; do
+    active="" enabled=""
+    if have systemctl; then
+      active="$(systemctl is-active "$unit.service" 2>/dev/null)"
+      enabled="$(systemctl is-enabled "$unit.service" 2>/dev/null)"
+    fi
+    printf '  %-22s %s (%s)\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
+  done
+
+  section "boot-log (last 20 boots)"
+  local log="$root/var/lib/seedypod/boot-log"
+  if [ -r "$log" ] && have tail; then tail -n 20 "$log" 2>/dev/null | sed 's/^/  /'; else echo "  - (no $log)"; fi
+}
+
+report 2>/dev/null | redact
+exit 0

@@ -312,3 +312,23 @@ fn syncing_camera_rules_with_no_cameras_changes_nothing() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stdout).contains("names are pinned when both appear"));
 }
+
+#[test]
+fn version_names_the_commit_it_was_built_from() {
+    let out = hald().arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let said = String::from_utf8_lossy(&out.stdout);
+    let said = said.trim();
+    let plain = format!("hald {}", env!("CARGO_PKG_VERSION"));
+    // A build from a tarball, with no git and no HALD_COMMIT, has only the version.
+    let Some(commit) = said.strip_prefix(&plain).filter(|rest| !rest.is_empty()) else {
+        assert_eq!(said, plain);
+        return;
+    };
+    let commit = commit
+        .strip_prefix(" (")
+        .and_then(|c| c.strip_suffix(')'))
+        .expect(said);
+    assert_eq!(commit.len(), 7, "{said}");
+    assert!(commit.chars().all(|c| c.is_ascii_hexdigit()), "{said}");
+}

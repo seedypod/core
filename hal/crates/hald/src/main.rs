@@ -43,7 +43,7 @@ use tracing_subscriber::layer::{Layer, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 
 #[derive(Parser, Debug)]
-#[command(name = "hald", version, about = "seedypod hardware daemon")]
+#[command(name = "hald", version = env!("HALD_VERSION"), about = "seedypod hardware daemon")]
 struct Cli {
     /// Path to hal.toml (defaults are the documented Gardyn pin map).
     #[arg(short, long, env = "HAL_CONFIG")]

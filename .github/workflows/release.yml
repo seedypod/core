@@ -20,12 +20,18 @@ jobs:
         working-directory: hal
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: hal
           key: ${{ matrix.target }}
       - uses: taiki-e/install-action@cross
+      # For `hald --version` (hal/crates/hald/build.rs): the last commit to touch hal/,
+      # so a release that leaves hal/ alone still builds the same binary and the
+      # update helper leaves hald running.
+      - run: echo "HALD_COMMIT=$(git log -1 --format=%h --abbrev=7 -- .)" >> "$GITHUB_ENV"
       - run: cross build --release --target ${{ matrix.target }} -p hald --features hardware
       - run: cp target/${{ matrix.target }}/release/hald hald-${{ matrix.target }}
       # The update helper refuses an asset it can't check (ADR-0026).
