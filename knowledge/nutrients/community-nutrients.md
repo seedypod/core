@@ -4,7 +4,7 @@ title: "Community nutrients"
 description: "What Gardyn owners report feeding instead of Gardyn Plant Food and HydroBoost — MaxiGro, MaxiBloom, Veg+Bloom, Flora, Masterblend, pH Up/Down, CalMag — with doses, targets and failure modes."
 status: "draft"
 generated: {"by": "claude/opus-5.5", "at": "2026-11-09T11:00:00+00:00"}
-sources: [{"resource": "https://arctic-shift.photon-reddit.com/api", "title": "Arctic Shift archive of r/Gardyn: 1,753 posts and 14,481 comments, 2020 to 2026-11, pulled 2026-11-09"}, {"resource": "https://groindoordocs.s3.us-east-2.amazonaws.com/General%20Hydroponics%C2%AE%20Maxi%20Gro%C2%AE%20Product%20Label%20%28HGC718315%29.pdf", "title": "General Hydroponics MaxiGro product label"}, {"resource": "https://hydrobuilder.com/products/hydroponic-research-veg-bloom-tap-hard-base", "title": "Veg+Bloom Tap/Hard retailer listing"}, {"resource": "https://hydrobuilder.com/products/hydroponic-research-veg-bloom-ro-soft-base", "title": "Veg+Bloom RO/Soft retailer listing"}, {"resource": "https://www.greenhousemegastore.com/products/general-hydroponics-maxibloom-5-15-14", "title": "MaxiBloom 5-15-14 retailer listing"}, {"resource": "/nutrients/gardyn-feeding-guidance.md", "title": "Gardyn feeding guidance"}]
+sources: [{"resource": "https://arctic-shift.photon-reddit.com/api", "title": "Arctic Shift archive of r/Gardyn: 1,753 posts and 14,481 comments, 2020 to 2026-11, pulled 2026-11-09"}, {"resource": "https://groindoordocs.s3.us-east-2.amazonaws.com/General%20Hydroponics%C2%AE%20Maxi%20Gro%C2%AE%20Product%20Label%20%28HGC718315%29.pdf", "title": "General Hydroponics MaxiGro product label"}, {"resource": "https://hydrobuilder.com/products/hydroponic-research-veg-bloom-tap-hard-base", "title": "Veg+Bloom Tap/Hard retailer listing"}, {"resource": "https://hydrobuilder.com/products/hydroponic-research-veg-bloom-ro-soft-base", "title": "Veg+Bloom RO/Soft retailer listing"}, {"resource": "https://www.greenhousemegastore.com/products/general-hydroponics-maxibloom-5-15-14", "title": "MaxiBloom 5-15-14 retailer listing"}, {"resource": "https://www.reddit.com/r/Gardyn/comments/1bo7neo/", "title": "r/Gardyn: Water pH - Hydroboost alternative (2024-03-26), thread read 2026-12-10 through Arctic Shift"}, {"resource": "/nutrients/gardyn-feeding-guidance.md", "title": "Gardyn feeding guidance"}]
 ---
 
 # Community nutrients
@@ -67,9 +67,26 @@ Meters: 42 owners mention one; VIVOSUN is named most (11), then Apera (2), cheap
 | Powder slow to dissolve | Gardyn food, and MaxiGro for one owner, whose pH 3.9 settled after pre-dissolving (`1xe912b`); another finds MaxiGro dissolves better than Veg+Bloom (`1p3u8kh/nq7weli`). Dissolve in a jug first |
 | Leaf-edge burn | overdose (VBX at 1 Tbsp/gal; strawberries on MaxiGro) |
 
+## HydroBoost alternative and system cleaning
+
+From one thread, "Water pH - Hydroboost alternative" (`1bo7neo`, 2024-03-26). The detailed advice comes from an account that sells Hydroponic Research products and links its own shop; treat it as a seller's claim.
+
+| Claim | Source | Standing |
+|---|---|---|
+| HydroBoost is Hydroponic Research PHLO, rebranded at a markup | seller account (`1bo7neo/kwwk23q`, `1bo7neo/kwwknep`, 2024-03-28) | Unconfirmed; matches the claim noted under [The products](#the-products) |
+| Don't add hydrogen peroxide to a tank running PHLO | seller account (`1bo7neo/kwwk23q`) | No reason given |
+| With PHLO at its label dose and the Veg+Bloom variant matched to water hardness, no pH testing is needed | seller account (`1bo7neo/kwwk23q`) | Echoes Gardyn's "no need to test" line ([Gardyn feeding guidance](gardyn-feeding-guidance.md)) |
+| Citric acid in PHLO steadies pH, sanitises against biofilm and algae, and binds chlorine and chloramine | seller account (`1bo7neo/mhpg1hq`, 2025-03-14) | Unverified |
+| HydroBoost kept biofilm minimal at the first refresh | owner (`1bo7neo/kwnivm0`, 2024-03-26) | One tank |
+| HydroBoost plus monthly cleaning kept algae low until about month 8, when a citric acid run was needed to clean the hoses and pump | owner (`1bo7neo/kwnlxwo`, 2024-03-26) | One tank |
+
+**Citric acid cleaning run**, as the seller describes it (`1bo7neo/m6b2p7a`, 2025-01-09): take the plants out and keep them somewhere wet, drain the tank, fill with 3 gal warm water and 1 cup citric acid, run the pump 30 min, drain, run 3 gal warm (not hot) clean water for 15 min, drain, refill with nutrient water and put the plants back. It is a cleaning bath only: citric acid is not added to the growing water at that strength.
+
+**PHLO and pH Up together.** PHLO lowers pH, so dosing both by habit cancels out. pH Up only corrects a tank that tests too low, for example after mixing MaxiGro powder straight in (pH 3.9, `1xe912b`). Without a pH reading there's no basis for adding it.
+
 ## Maintainer report
 
-The seedypod maintainer grows leafy greens on MaxiGro and finds it works well for that phase (reported 2026-11-09, firsthand, not measured).
+The seedypod maintainer grows leafy greens on MaxiGro, chosen over MaxiBloom because the tower holds greens and herbs, not fruit or flowers, and finds it works well for that phase (reported 2026-11-09, firsthand, not measured; still the choice on 2026-12-10).
 
 ## Gaps
 
