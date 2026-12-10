@@ -1,5 +1,10 @@
 # Knowledge update log
 
+## 2026-12-10
+
+- **Creation**: [Basil and pests](plants/basil-pests.md): basil helped greenhouse aphid control by feeding predatory lacewings and raised parasitism in an orchard without cutting damage; nothing shows it repels pests in an indoor tower, and basil gets aphids itself.
+- **Update**: [Community nutrients](nutrients/community-nutrients.md) adds the r/Gardyn HydroBoost-alternative thread (PHLO, no peroxide with it, a citric acid cleaning run), why PHLO and pH Up cancel when both are dosed by habit, and why the maintainer chose MaxiGro.
+
 ## 2026-11-20
 
 - **Creation**: [Thinning](plants/thinning.md), Gardyn's per-plant count of sprouts to keep, behind the thin chore and the catalog's `thinTo`, with the four plants whose pages disagree.
