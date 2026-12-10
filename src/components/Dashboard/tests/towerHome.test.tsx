@@ -27,6 +27,7 @@ vi.mock('@/src/utils/trpc', () => {
       grow: { current: query('grow'), pods: query('pods'), harvest: query('harvest'), markHarvested: mutation('markHarvested'), updatePod: mutation('updatePod') },
       vision: { podTrends: query('trends') },
       care: { chores: query('chores'), setup: query('setup') },
+      planner: { catalog: query('catalog') },
     },
   }
 })
@@ -62,6 +63,15 @@ const pick = (slot: number) => act(() => (tower.props?.onSelect as (s: number) =
 const action = () => within(screen.getByTestId('pod-action'))
 
 describe('Home', () => {
+  it('marks pods planted outside their plant\'s light zones on the tower, the unit\'s own plants by their own zones', () => {
+    const planted = (slot: number, plant: string | null) => ({ slot, plant, status: plant ? 'growing' : 'empty', notes: '', plantedAt: null, updatedAt: '' })
+    data.set('catalog', { plants: [{ id: 'sun-lettuce', name: 'Sun Lettuce', category: 'lettuce', zone: 'high', size: 'normal', placement: null, custom: true, tolerates: [] }], sources: {} })
+    data.set('pods', Array.from({ length: 30 }, (_, i) => planted(i + 1, ({ 1: 'Tokyo Bekana', 3: 'Sun Lettuce', 8: 'Basil' } as Record<number, string>)[i + 1] ?? null)))
+    render(<TowerHome onUnavailable={vi.fn()} />)
+    const offZone = tower.props?.offZone as (slot: number) => string | undefined
+    expect([1, 2, 3, 8].map(offZone)).toEqual(['Low light; Tokyo Bekana wants high', undefined, 'Low light; Sun Lettuce wants high', undefined])
+  })
+
   it('puts the cycle\'s day, stage and notes over the tower, with a count per status that adds up to every pod', () => {
     data.set('pods', [
       { slot: 1, plant: 'Basil', status: 'growing', notes: '', plantedAt: null, updatedAt: '' },

@@ -165,7 +165,7 @@ describe('Grow', () => {
 
   it('gives each planted pod its sprouts to keep while the seedlings are young, custom plants by the rule for their kind', () => {
     data.set('grow', { cycle: { id: 'c1', startedAt: '2026-11-18T00:00:00Z', endedAt: null, stage: 'germination', notes: '', issued: [] }, day: 4 })
-    data.set('catalog', { plants: [{ id: 'lovage', name: 'Lovage', category: 'herb', size: 'normal', custom: true }], sources: {} })
+    data.set('catalog', { plants: [{ id: 'lovage', name: 'Lovage', category: 'herb', zone: 'medium', size: 'normal', placement: null, custom: true, tolerates: [{ zone: 'low', cost: 1 }, { zone: 'high', cost: 2 }] }], sources: {} })
     data.set('pods', [
       pod(1, { plant: 'Basil', status: 'seeded' }),
       pod(2, { plant: 'Kale', status: 'seeded' }),
@@ -194,6 +194,19 @@ describe('Grow', () => {
     expect(screen.queryByTestId('thin-counts')).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: 'List' }))
     expect(screen.queryAllByTestId('pod-thin')).toEqual([])
+  })
+
+  it('marks a pod planted outside its plant’s light zones in the list and on the tower, and only those', () => {
+    data.set('pods', Array.from({ length: 30 }, (_, i) => pod(i + 1, i + 1 === 1 ? { plant: 'Tokyo Bekana', status: 'growing' } : i + 1 === 8 ? { plant: 'Basil', status: 'growing' } : {})))
+    render(<GrowPage />)
+    const mark = (slot: number) => within(screen.getByRole('button', { name: new RegExp(`^${slot} `) })).queryByRole('img', { name: /light/ })
+    expect(mark(1)?.getAttribute('title')).toBe('Low light; Tokyo Bekana wants high')
+    // Basil takes high light: ok, so no mark.
+    expect(mark(8)).toBeNull()
+    expect(mark(2)).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Tower' }))
+    const offZone = tower.props?.offZone as (slot: number) => string | undefined
+    expect([1, 2, 8].map(offZone)).toEqual(['Low light; Tokyo Bekana wants high', undefined, undefined])
   })
 
   it('says nothing about thinning without a cycle, or when no pod is to be thinned', () => {

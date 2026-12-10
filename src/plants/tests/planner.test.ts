@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PLANT_ZONE_MAP } from '../../components/Grow/lightZones'
 import { findPlant, getPlant, PLANTS, searchPlants, SUCCESSION_GAP_DAYS } from '../catalog'
-import { bestSpots, planLayout, rankSlots, sowingPlan } from '../planner'
+import { bestSpots, planLayout, podFit, rankSlots, sowingPlan } from '../planner'
 import { MODELS, slotAt, slots, zoneCounts } from '../zones'
 
 describe('catalog', () => {
@@ -103,6 +103,36 @@ describe('bestSpots / rankSlots', () => {
     if (!plant) throw new Error('mint missing')
     // Mint tolerates medium, after every low slot.
     expect(rankSlots('home', plant, new Set()).map(r => r.slot.zone)).toEqual([...Array(6).fill('low'), ...Array(12).fill('medium')])
+  })
+})
+
+describe('podFit', () => {
+  const plant = (id: string) => {
+    const p = getPlant(id)
+    if (!p) throw new Error(`${id} missing`)
+    return p
+  }
+
+  it('says how a planted pod sits in its zone: ideal, ok where its plant tolerates it, outside elsewhere', () => {
+    expect(podFit('home', 5, plant('basil'))).toEqual({ zone: 'medium', fit: 'ideal' })
+    // A herb takes one zone brighter.
+    expect(podFit('home', 8, plant('basil'))).toEqual({ zone: 'high', fit: 'ok' })
+    // A leafy green takes one zone lower, never two.
+    expect(podFit('home', 5, plant('tokyo-bekana'))).toEqual({ zone: 'medium', fit: 'ok' })
+    expect(podFit('home', 1, plant('tokyo-bekana'))).toEqual({ zone: 'low', fit: 'outside' })
+  })
+
+  it('counts Gardyn’s cucumber start, the bottom of a Home’s middle column, as ideal, and only there', () => {
+    expect(podFit('home', 29, plant('cucumber'))).toEqual({ zone: 'low', fit: 'ideal' })
+    expect(podFit('home', 30, plant('cucumber'))).toEqual({ zone: 'low', fit: 'outside' })
+    expect(podFit('home', 2, plant('cucumber'))).toEqual({ zone: 'low', fit: 'outside' })
+    // A Studio has no middle column.
+    expect(podFit('studio', 15, plant('cucumber'))).toEqual({ zone: 'low', fit: 'outside' })
+  })
+
+  it('has nothing to say for a pod off the tower or with no zone', () => {
+    expect(podFit('home', 31, plant('basil'))).toBeNull()
+    expect(podFit('nursery', 1, plant('basil'))).toBeNull()
   })
 })
 

@@ -229,6 +229,31 @@ describe('TowerView', () => {
     expect(screen.getByRole('group', { name: 'Pod 1' }).textContent).toContain('Cameras see this pod empty.')
   })
 
+  it('marks a pod its plant’s light doesn’t suit, saying why on hover, and leaves it free to pick and swap', async () => {
+    const onSelect = vi.fn()
+    const onSwap = vi.fn()
+    const planted = [{ slot: 1, status: 'growing' as const, plant: 'Tokyo Bekana' }, { slot: 2, status: 'growing' as const, plant: 'Basil' }]
+    const offZone = (slot: number) => (slot === 1 ? 'Low light; Tokyo Bekana wants high' : undefined)
+    const { rerender } = render(<TowerView pods={planted} waterPct={null} lightLevel={0} onSelect={onSelect} onSwap={onSwap} offZone={offZone} onUnavailable={vi.fn()} />)
+    await waitFor(() => expect(screen.queryByText('Loading the tower…')).toBeNull())
+    mounted.at = { x: 200, y: 300 }
+    act(() => mounted.opts?.onRender?.())
+    const mark = screen.getByRole('img', { name: 'Pod 1: Low light; Tokyo Bekana wants high' })
+    expect(mark.getAttribute('title')).toBe('Low light; Tokyo Bekana wants high')
+    expect(mark.style.left).toBe('178px')
+    expect(screen.queryByRole('img', { name: /Pod 2/ })).toBeNull()
+    // No flag, no dialog: picking and swapping go on as before.
+    expect(screen.queryByRole('button', { name: /Pod 1/ })).toBeNull()
+    act(() => mounted.opts?.onSelect({ kind: 'pod', slot: 1 }))
+    expect(onSelect).toHaveBeenCalledWith(1)
+    act(() => mounted.opts?.onDrop?.(1, 2))
+    expect(onSwap).toHaveBeenCalledWith(1, 2)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    rerender(<TowerView pods={planted} waterPct={null} lightLevel={0} onSelect={onSelect} onUnavailable={vi.fn()} />)
+    act(() => mounted.opts?.onRender?.())
+    expect(screen.queryByRole('img', { name: /Pod 1/ })).toBeNull()
+  })
+
   it('passes pod clicks to onSelect and part clicks to onPart', async () => {
     const onSelect = vi.fn()
     const onPart = vi.fn()

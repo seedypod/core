@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftRight, Box, Camera, ChevronDown, List, Scissors, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, Box, Camera, ChevronDown, Info, List, Scissors, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button, InlineError } from '@/src/components/ds/core'
 import { Modal } from '@/src/components/ds/feedback'
@@ -11,6 +11,7 @@ import { cameraOf, podRegions, type RegionCalibration } from '@/src/vision/regio
 import { thinCounts } from '@/src/care/chores'
 import { makeCatalog, plantFacts } from '@/src/plants/catalog'
 import { CATALOG } from './plants/catalog'
+import { offZones } from './offZone'
 import { PlantCare, thinShort, thinText } from './PlantCare'
 import { PlantModel } from './PlantModel'
 import { ProtocolCard } from './ProtocolCard'
@@ -122,7 +123,7 @@ export function GrowPage({ tab: asked, pod }: { tab?: GrowTab, pod?: number } = 
   const trends = trpc.vision.podTrends.useQuery()
   const sensors = trpc.sensors.latest.useQuery()
   const light = trpc.light.get.useQuery()
-  // The unit's own plants, so a custom plant's pod gets its thinning count too.
+  // The unit's own plants, so a custom plant's pod gets its thinning count and light zones too.
   const custom = trpc.planner.catalog.useQuery({ custom: true })
   // `?pod=N` (from Home, the sidebar and search) opens that pod until another is picked.
   const [selected, setSelected] = useState<number | null>(() => {
@@ -198,6 +199,7 @@ export function GrowPage({ tab: asked, pod }: { tab?: GrowTab, pod?: number } = 
     return plant ? [[p.slot, plantFacts(plant)] as const] : []
   }))
   const thinLine = toThin.length ? thinCounts(toThin, plants) : ''
+  const offZone = offZones(all, plants)
   const count = (s: PodShown) => towerPods.filter(p => shownOf.get(p.slot) === s).length
   const counts = [
     { label: 'growing', n: towerPods.length - count('ready') - count('attention') - count('empty'), token: SHOWN_TOKEN.growing },
@@ -286,6 +288,7 @@ export function GrowPage({ tab: asked, pod }: { tab?: GrowTab, pod?: number } = 
                 lightLevel={light.data?.on ? light.data.level : 0}
                 selected={selected}
                 onSelect={select}
+                offZone={slot => offZone.get(slot)?.text}
                 onUnavailable={() => setNoWebGL(true)}
               />
             )}
@@ -302,6 +305,7 @@ export function GrowPage({ tab: asked, pod }: { tab?: GrowTab, pod?: number } = 
                       const cover = p.harvest?.cover ?? p.green ?? null
                       const picked = selected === p.slot
                       const thin = thinBySlot.get(p.slot)
+                      const off = offZone.get(p.slot)
                       return (
                         <button
                           key={p.slot}
@@ -323,6 +327,7 @@ export function GrowPage({ tab: asked, pod }: { tab?: GrowTab, pod?: number } = 
                           <span className="size-[7px] shrink-0 rounded-full" style={{ background: s === 'empty' ? 'var(--border-2)' : SHOWN_TOKEN[s] }} />
                           <PlantThumb plant={p.plant} stage={podForm(p)} size={32} fill={podFill(p)} />
                           <span className={cn('min-w-0 flex-1 truncate text-[13px]', s === 'empty' ? 'text-pod-empty' : 'text-fg')}>{p.plant ?? (s === 'empty' ? 'Empty · plant' : '')}</span>
+                          {off && <span role="img" aria-label={off.text} title={off.text} className="shrink-0 text-fg-2"><Info size={14} aria-hidden="true" /></span>}
                           {thin && <span data-testid="pod-thin" className="shrink-0 font-mono text-[11px] text-fg-2" title={thin.thinEstimated ? `${thinText(thin)}, Gardyn’s rule for its kind` : thinText(thin)}>{thinShort(thin)}</span>}
                           {s !== 'empty' && cover !== null && <span className="font-mono text-[11px] text-fg-3" title={cover < GREEN_SEEN ? 'Too small for the cameras to read yet' : undefined}>{coverText(cover)}</span>}
                         </button>
