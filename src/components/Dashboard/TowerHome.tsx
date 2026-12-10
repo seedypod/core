@@ -2,11 +2,13 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Camera, History } from 'lucide-react'
 import { useState } from 'react'
 import { CareSummary } from '@/src/components/Care/CareSummary'
+import { offZones } from '@/src/components/Grow/offZone'
 import { TowerView } from '@/src/components/Grow/TowerView'
 import { ageDays, podShown, SHOWN_TOKEN, type PodShown } from '@/src/components/Grow/towerLayout'
 import type { TowerPart } from '@/src/components/Grow/towerScene'
 import type { Reading, SensorId } from '@/src/hardware/contract'
 import { withUnit } from '@/src/lib/sensorMeta'
+import { makeCatalog } from '@/src/plants/catalog'
 import { trpc } from '@/src/utils/trpc'
 
 const fmt = (r: Reading | undefined) => (r ? withUnit(r.value, r.unit) : '—')
@@ -42,6 +44,8 @@ export function TowerHome({ onUnavailable }: { onUnavailable: () => void }) {
   const harvest = trpc.grow.harvest.useQuery(undefined, { refetchInterval: 10 * 60_000 })
   const markHarvested = trpc.grow.markHarvested.useMutation({ onSuccess: () => Promise.all([pods.refetch(), harvest.refetch()]) })
   const updatePod = trpc.grow.updatePod.useMutation({ onSuccess: () => pods.refetch() })
+  // The unit's own plants, so a custom plant's pod is held to its own light zones too.
+  const custom = trpc.planner.catalog.useQuery({ custom: true })
   const [selected, setSelected] = useState<number | null>(null)
 
   const s: Partial<Record<SensorId, Reading>> = sensors.data ?? {}
@@ -55,6 +59,7 @@ export function TowerHome({ onUnavailable }: { onUnavailable: () => void }) {
     return { slot: x.slot, status: x.status, plant: x.plant, green: t?.green ?? null, verdict: t?.verdict, recent: t?.recent, notes: x.notes, ageDays: ageDays(x.plantedAt), statusSince: x.statusSince, harvest: outlook.get(x.slot) ?? null }
   })
   const shownOf = new Map(towerPods.map(x => [x.slot, podShown(x)]))
+  const offZone = offZones(all, makeCatalog(custom.data?.plants ?? []))
   // Counted as the tower shows them, so "ready" includes pods the camera calls ready.
   const counts = [...shownOf.values()].reduce<Partial<Record<PodShown, number>>>((m, v) => ({ ...m, [v]: (m[v] ?? 0) + 1 }), {})
   const picked = selected === null ? null : towerPods.find(x => x.slot === selected) ?? null
@@ -135,6 +140,7 @@ export function TowerHome({ onUnavailable }: { onUnavailable: () => void }) {
       controls={overview}
       legend={false}
       podAction={podAction}
+      offZone={slot => offZone.get(slot)?.text}
       onUnavailable={onUnavailable}
     />
   )

@@ -26,7 +26,7 @@
  */
 import { BUILTIN, type Catalog, type Plant, SUCCESSION_GAP_DAYS, type Zone } from './catalog'
 import { TAKES_MORE_LIGHT, zoneCost } from './tolerance'
-import { type Model, MODELS, type Slot, slots } from './zones'
+import { type Model, MODELS, type Slot, slotAt, slots } from './zones'
 
 const LOWER: Record<Zone, Zone | null> = { high: 'medium', medium: 'low', low: null }
 const HIGHER: Record<Zone, Zone | null> = { high: null, medium: 'high', low: 'medium' }
@@ -171,6 +171,15 @@ export function toleratedZones(plant: Plant, overrides?: PlanOverrides): Zone[] 
 function fitIn(plant: Plant, zone: Zone | null, allowed: Zone[] = []): Fit {
   if (!zone || zone === plant.zone) return 'ideal'
   return plant.tolerates.some(t => t.zone === zone) || allowed.includes(zone) ? 'ok' : 'outside'
+}
+
+/** How a plant sits in pod `slot` as planted, with that pod's zone; Gardyn's cucumber start (rule 3) counts as ideal. Null for a pod with no zone. */
+export function podFit(model: Model, slot: number, plant: Plant): { zone: Zone, fit: Fit } | null {
+  const s = slotAt(model, slot)
+  if (!s?.zone) return null
+  const m = MODELS[model]
+  const start = plant.placement === 'bottomCenter' && m.cols >= 3 && s.col === Math.floor(m.cols / 2) && s.row >= m.rows - 2
+  return { zone: s.zone, fit: start ? 'ideal' : fitIn(plant, s.zone) }
 }
 
 /** Why a plant the planner placed sits outside its ideal zone. */

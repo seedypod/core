@@ -8,7 +8,7 @@ import { noteThreeLoaded } from './plantThumbs'
 import { heldFor, podShown, SHOWN_LABEL, SHOWN_TOKEN, STATUS_LABEL, STATUS_TOKEN } from './towerLayout'
 import { MODEL_NAME, podLight, towerModel, ZONE_COLOR, ZONE_LABEL, ZONE_WHERE, ZONES, type PodLight } from './lightZones'
 import { cn } from '@/lib/utils'
-import { EyeOff, Scissors, Sun, TriangleAlert, X } from 'lucide-react'
+import { EyeOff, Info, Scissors, Sun, TriangleAlert, X } from 'lucide-react'
 
 /**
  * Whether the browser has WebGL at all. A real probe would create a throwaway
@@ -70,6 +70,24 @@ function PodFlag({ pod, at, picked, onSelect }: { pod: PodState, at: { x: number
       {shown === 'attention' && !pod.seenEmpty && !picked && <span className="absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping" style={{ background: color }} />}
       <Icon size={11} strokeWidth={2.5} className="relative text-[var(--surface-card)]" />
     </button>
+  )
+}
+
+/** Where a pod's off-zone mark sits beside its collar, across from its flag. */
+const MARK_OFFSET = { x: -22, y: -22 }
+
+/** A planted pod in a light zone its plant doesn't tolerate: a quiet mark that says so on hover. It only informs; the pod still picks, drags and swaps as any other. */
+function ZoneMark({ slot, text, at }: { slot: number, text: string, at: { x: number, y: number } }) {
+  return (
+    <span
+      role="img"
+      aria-label={`Pod ${slot}: ${text}`}
+      title={text}
+      className="absolute z-[4] grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-surface text-fg-2 shadow-[var(--shadow-dialog)] ring-1 ring-line-2"
+      style={{ left: at.x + MARK_OFFSET.x, top: at.y + MARK_OFFSET.y }}
+    >
+      <Info size={12} strokeWidth={2} aria-hidden="true" />
+    </span>
   )
 }
 
@@ -212,9 +230,10 @@ export function PodCallout({ pod, at: collar, width, height, reserve = 0, pinned
  * off and drops the toggle. Calls `onUnavailable` without WebGL.
  * With `onSwap`, a drag that starts on a pod carries it instead of turning the
  * tower, the pod under it ringed with its callout, and letting go over another
- * pod swaps them.
+ * pod swaps them. `offZone` marks each planted pod its plant's light doesn't
+ * suit, saying why on hover.
  */
-export function TowerView({ pods, waterPct, lightLevel, pumpOn = false, selected = null, onSelect, onClose, onPart, onSwap, partLabels, controls, status, podAction, aside, legend = true, zones: fixedZones, thin, onUnavailable }: {
+export function TowerView({ pods, waterPct, lightLevel, pumpOn = false, selected = null, onSelect, onClose, onPart, onSwap, partLabels, controls, status, podAction, aside, legend = true, zones: fixedZones, thin, offZone, onUnavailable }: {
   pods: PodState[]
   waterPct: number | null
   lightLevel: number
@@ -237,6 +256,8 @@ export function TowerView({ pods, waterPct, lightLevel, pumpOn = false, selected
   zones?: boolean
   /** How many sprouts to keep in a pod ("Keep 3 sprouts"), for its callout. */
   thin?: (slot: number) => string | undefined
+  /** Why a pod sits outside the light zones its plant tolerates ("Low light; Tokyo Bekana wants high"), for its mark. */
+  offZone?: (slot: number) => string | undefined
   onUnavailable: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -332,10 +353,17 @@ export function TowerView({ pods, waterPct, lightLevel, pumpOn = false, selected
     }
   }, [podCount, preloaded])
 
+  const marked = pods.flatMap((p) => {
+    const text = offZone?.(p.slot)
+    return text ? [{ slot: p.slot, text }] : []
+  })
+  // By value: callers pass a fresh `offZone` each render.
+  const markedKey = marked.map(m => m.slot).join()
   useEffect(() => {
-    pinned.current = pods.filter(p => p.slot === selected || p.slot === hovered || isFlagged(p)).map(p => p.slot)
+    const isMarked = new Set(markedKey.split(',').map(Number))
+    pinned.current = pods.filter(p => p.slot === selected || p.slot === hovered || isFlagged(p) || isMarked.has(p.slot)).map(p => p.slot)
     mount.current?.update({ pods, waterPct, lightLevel, pumpOn, hovered, selected, zones })
-  }, [pods, waterPct, lightLevel, pumpOn, hovered, selected, zones, ready])
+  }, [pods, waterPct, lightLevel, pumpOn, hovered, selected, zones, markedKey, ready])
 
   // The picked pod has its callout, so hovering it adds nothing.
   // Hovering a pod previews its callout, in place of the picked one's until the pointer moves off.
@@ -352,6 +380,10 @@ export function TowerView({ pods, waterPct, lightLevel, pumpOn = false, selected
       {ready && anchors && pods.filter(isFlagged).map((p) => {
         const at = anchors.at.get(p.slot)
         return at && <PodFlag key={p.slot} pod={p} at={at} picked={p.slot === selected} onSelect={onSelect} />
+      })}
+      {ready && anchors && marked.map((m) => {
+        const at = anchors.at.get(m.slot)
+        return at && <ZoneMark key={m.slot} slot={m.slot} text={m.text} at={at} />
       })}
       {shownPod && ready && shownAt && anchors && <PodCallout pod={shownPod} at={shownAt} width={anchors.width} height={anchors.height} reserve={aside != null && anchors.width >= ASIDE_MIN ? ASIDE_RESERVE : 0} pinned={!carry && shownPod.slot === selected} onClose={onClose} action={shownPod.slot === selected ? podAction : undefined} light={zones ? podLight(pods, shownPod.slot) : null} thin={thin?.(shownPod.slot)} hint={carry ? `Drop to swap with pod ${carry.from}` : undefined} />}
       {aside != null && <div className="absolute bottom-10 right-3 top-16 z-10 hidden flex-col @min-[900px]:flex" style={{ width: ASIDE_W }}>{aside}</div>}
