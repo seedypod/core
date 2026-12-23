@@ -6,7 +6,10 @@ const input = process.argv[2] ?? 'reports/mutation/report.json'
 const reports = statSync(input).isDirectory()
   ? readdirSync(input, { recursive: true }).filter(name => name.endsWith('/report.json') || name === 'report.json').sort().map(name => join(input, name))
   : [input]
-if (!reports.length) throw new Error(`No Stryker report.json found in ${input}`)
+const expected = JSON.parse(process.env.EXPECTED_SHARDS ?? '[]')
+const missing = expected.filter(name => !reports.includes(join(input, `mutation-report-${name}`, 'report.json')))
+const incomplete = missing.length > 0 || process.env.MUTATION_RESULT === 'failure'
+if (!reports.length && !expected.length) throw new Error(`No Stryker report.json found in ${input}`)
 
 const counts = { Killed: 0, Timeout: 0, Survived: 0, NoCoverage: 0, CompileError: 0, RuntimeError: 0, Ignored: 0 }
 const files = new Set()
@@ -28,7 +31,9 @@ const detected = counts.Killed + counts.Timeout
 const total = detected + gaps.length
 const score = total ? `${(100 * detected / total).toFixed(2)}%` : 'n/a'
 const lines = [
-  '# Mutation testing',
+  incomplete ? '# Mutation testing (incomplete)' : '# Mutation testing',
+  ...(incomplete ? ['', 'Only available reports are included. Check the shard jobs for failures.'] : []),
+  ...(missing.length ? [`Missing reports for ${missing.join(', ')}.`] : []),
   '',
   `**${score}** detected (${detected}/${total}) across ${files.size} files`,
   '',
@@ -42,7 +47,8 @@ for (const { file, status, location, mutatorName, replacement } of gaps.slice(0,
   const change = JSON.stringify(replacement ?? '').replaceAll('`', 'ˋ').slice(0, 120)
   lines.push(`- ${status} at \`${file}:${location.start.line}:${location.start.column}\` · ${mutatorName} → \`${change}\``)
 }
-if (!gaps.length) lines.push('No survivors or uncovered mutations reported.')
+if (!reports.length) lines.push('No reports available.')
+else if (!gaps.length) lines.push('No survivors or uncovered mutations in the available reports.')
 if (gaps.length > 50) lines.push(`\nSee the shard reports for the remaining ${gaps.length - 50} mutations.`)
 const markdown = lines.join('\n') + '\n'
 mkdirSync('reports/mutation', { recursive: true })

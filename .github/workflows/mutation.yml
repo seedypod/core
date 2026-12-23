@@ -22,17 +22,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mutate:
+  plan:
     if: >-
       github.event_name != 'pull_request'
       || github.event.label.name == 'mutation-test'
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: plan
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { areas } from './stryker.config.mjs'
+          console.log('shards=' + JSON.stringify(process.env.SCOPE ? ['custom'] : areas))
+          JS
+
+  mutate:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         # Run an explicit scope once, without touching the weekly caches.
-        shard: ${{ fromJSON(inputs.scope && '["custom"]' || '["server","mcp","hardware","lib","scheduler","grow","control","notify","autopilot"]') }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     name: mutate (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v6
@@ -63,7 +79,8 @@ jobs:
           retention-days: 30
 
   hitlist:
-    needs: mutate
+    needs: [plan, mutate]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.mutate.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -75,7 +92,13 @@ jobs:
         with:
           pattern: mutation-report-*
           path: shards
-      - run: node scripts/mutation-hitlist.mjs shards >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize available reports
+        env:
+          EXPECTED_SHARDS: ${{ needs.plan.outputs.shards }}
+          MUTATION_RESULT: ${{ needs.mutate.result }}
+        run: |
+          mkdir -p shards
+          node scripts/mutation-hitlist.mjs shards >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
           name: mutation-hitlist

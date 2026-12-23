@@ -26,3 +26,25 @@ it('aggregates shard reports once, separating timeouts, uncovered mutants and in
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+it('flags missing shards and failed jobs while preserving available custom results', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'seedypod-partial-'))
+  try {
+    const dir = join(cwd, 'shards', 'mutation-report-custom')
+    mkdirSync(dir, { recursive: true })
+    const summarize = (expected: string[], result = 'success') => execFileSync(process.execPath, [resolve('scripts/mutation-hitlist.mjs'), 'shards'], {
+      cwd, encoding: 'utf8', env: { ...process.env, EXPECTED_SHARDS: JSON.stringify(expected), MUTATION_RESULT: result },
+    })
+    expect(summarize(['custom'], 'failure')).toContain('No reports available')
+    writeFileSync(join(dir, 'report.json'), JSON.stringify({ files: { 'src/example.ts': { mutants: [{ status: 'Killed' }] } } }))
+    expect(summarize(['custom'])).not.toContain('incomplete')
+    expect(summarize(['custom'], 'failure')).toContain('incomplete')
+    const partial = summarize(['custom', 'scheduler'])
+    expect(partial).toContain('incomplete')
+    expect(partial).toContain('Missing reports for scheduler.')
+    expect(partial).toContain('1/1')
+  }
+  finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

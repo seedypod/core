@@ -1,6 +1,6 @@
 // @ts-check
 // CI selects one area at a time. Manual scopes keep the same exclusions.
-const areas = ['server', 'mcp', 'hardware', 'lib', 'scheduler', 'grow', 'control', 'notify', 'autopilot']
+export const areas = ['server', 'mcp', 'hardware', 'lib', 'scheduler', 'grow', 'control', 'notify', 'autopilot']
 const scope = process.env.MUTATION_SCOPE || areas.map(area => `src/${area}/**/*.ts`).join(',')
 
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
