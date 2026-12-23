@@ -11,3 +11,25 @@
 | Knowledge | OKF validator | `knowledge/` | `python scripts/validate_knowledge.py` |
 
 Coverage gates live in Codecov (`codecov.yml`), flags `javascript` and `rust`.
+
+## Coverage and mutation passes
+
+Run `pnpm test run --coverage` to inspect uncovered lines and branches in
+`coverage/lcov-report/index.html`. CI submits `coverage/lcov.info` and JUnit
+results for JavaScript, and `hal/lcov.info` for Rust.
+
+For a quick mutation pass, choose a module and its dedicated suite.
+
+```sh
+MUTATION_SCOPE=src/hardware/quality.ts pnpm test:mutation --testFiles src/hardware/tests/quality.test.ts
+node scripts/mutation-hitlist.mjs
+```
+
+Omit `--testFiles` to include related suites. Use `pnpm test:mutation:incremental`
+to reuse earlier results. The HTML and JSON reports are in `reports/mutation/`.
+
+The Mutation Testing workflow runs Saturdays at 06:00 UTC, on the
+`mutation-test` PR label, or manually with an optional source glob. Download
+`mutation-hitlist` for the summary and `mutation-report-*` for full details.
+The [Seedypod mutation skill](../../.agents/skills/seedypod-mutation/SKILL.md)
+describes how to verify a survivor before and after adding a test.

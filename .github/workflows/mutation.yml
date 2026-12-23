@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: mutation-${{ github.ref }}
@@ -32,15 +31,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          # Keep in sync with stryker.config.mjs `mutate`.
-          - name: server
-            mutate: "src/server/**/*.ts,src/mcp/**/*.ts,!src/**/tests/**,!src/**/*.test.ts"
-          - name: hardware
-            mutate: "src/hardware/**/*.ts,src/lib/**/*.ts,!src/**/tests/**,!src/**/*.test.ts"
-          - name: scheduler-grow-alerts
-            mutate: "src/scheduler/**/*.ts,src/grow/**/*.ts,src/alerts/**/*.ts,!src/**/tests/**,!src/**/*.test.ts"
-    name: mutate (${{ matrix.shard.name }})
+        # Run an explicit scope once, without touching the weekly caches.
+        shard: ${{ fromJSON(inputs.scope && '["custom"]' || '["server","mcp","hardware","lib","scheduler","grow","control","notify","autopilot"]') }}
+    name: mutate (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -50,20 +43,41 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Restore incremental report
+        if: matrix.shard != 'custom'
         uses: actions/cache@v5
         with:
           path: reports/mutation/incremental.json
-          key: stryker-incremental-${{ matrix.shard.name }}-${{ github.ref }}-${{ github.sha }}
+          key: stryker-incremental-${{ matrix.shard }}-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            stryker-incremental-${{ matrix.shard.name }}-${{ github.ref }}-
-            stryker-incremental-${{ matrix.shard.name }}-
+            stryker-incremental-${{ matrix.shard }}-${{ github.ref }}-
+            stryker-incremental-${{ matrix.shard }}-
       - name: Run Stryker
         env:
-          SCOPE: ${{ github.event.inputs.scope || matrix.shard.mutate }}
-        run: pnpm stryker run --mutate "$SCOPE" --incremental
+          MUTATION_SCOPE: ${{ inputs.scope || format('src/{0}/**/*.ts', matrix.shard) }}
+        run: pnpm test:mutation:incremental
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: mutation-report-${{ matrix.shard.name }}
+          name: mutation-report-${{ matrix.shard }}
           path: reports/mutation
+          retention-days: 30
+
+  hitlist:
+    needs: mutate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.node-version'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-report-*
+          path: shards
+      - run: node scripts/mutation-hitlist.mjs shards >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mutation-hitlist
+          path: reports/mutation/hitlist.md
           retention-days: 30
