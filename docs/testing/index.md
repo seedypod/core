@@ -31,5 +31,5 @@ to reuse earlier results. The HTML and JSON reports are in `reports/mutation/`.
 The Mutation Testing workflow runs Saturdays at 06:00 UTC, on the
 `mutation-test` PR label, or manually with an optional source glob. Download
 `mutation-hitlist` for the summary and `mutation-report-*` for full details.
-The [Seedypod mutation skill](../../.agents/skills/seedypod-mutation/SKILL.md)
+The [Seedypod mutation skill](https://github.com/seedypod/core/blob/dev/.agents/skills/seedypod-mutation/SKILL.md)
 describes how to verify a survivor before and after adding a test.
