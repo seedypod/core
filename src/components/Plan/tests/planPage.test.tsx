@@ -290,8 +290,12 @@ describe('PlanPage', () => {
     expect(moves.closest('#plan-layout')).toBeNull()
     expect(moves.compareDocumentPosition(screen.getByText('Plants')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const list = within(moves)
-    expect(list.getByRole('listitem').textContent).toBe('Swap Jalapeño in pod 4 with Butterhead in pod 8 — Butterhead gets its ideal medium light.Moved')
-    fireEvent.click(list.getByRole('button', { name: 'Moved pod 4 to pod 8' }))
+    expect(list.getByRole('listitem').textContent).toBe('Swap Jalapeño in pod 4 with Butterhead in pod 8 — Butterhead gets its ideal medium light.Review')
+    fireEvent.click(list.getByRole('button', { name: 'Review move from pod 4 to pod 8' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(calls.swapPods).not.toHaveBeenCalled()
+    fireEvent.click(list.getByRole('button', { name: 'Review move from pod 4 to pod 8' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenCalledWith({ a: 4, b: 8 })
     // Swapped, nothing is left to suggest.
     rerender(<PlanPage />)
@@ -429,6 +433,7 @@ describe('PlanPage', () => {
     expect(cell(4).getAttribute('draggable')).toBe('true')
     fireEvent.dragStart(cell(4), { dataTransfer })
     fireEvent.drop(cell(5), { dataTransfer })
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 4, b: 5 })
     rerender(<PlanPage />)
     expect([slotOf('Oregano'), slotOf('Italian Parsley')]).toEqual([5, 4])
@@ -436,6 +441,7 @@ describe('PlanPage', () => {
     // Swapped from its panel onto an empty pod: the record moves there.
     startSwap(cell(5))
     fireEvent.click(cell(30))
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 5, b: 30 })
     rerender(<PlanPage />)
     expect(slotOf('Oregano')).toBe(30)
@@ -447,6 +453,7 @@ describe('PlanPage', () => {
     const basil = slotOf('Basil')
     fireEvent.dragStart(cell(30), { dataTransfer })
     fireEvent.drop(cell(basil), { dataTransfer })
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 30, b: basil })
     expect([slotOf('Oregano'), slotOf('Basil')]).toEqual([basil, 30])
     expect(calls.layout.mock.lastCall?.[0].overrides.pins).toEqual([{ slot: 30, plantId: 'basil' }])
@@ -464,6 +471,7 @@ describe('PlanPage', () => {
     const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? '' }
     fireEvent.dragStart(cell(4), { dataTransfer })
     fireEvent.drop(cell(5), { dataTransfer })
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(screen.getByTestId('swap-progress').textContent).toBe('Swapping pods 4 and 5…')
     expect([cell(4), cell(5), cell(6)].map(c => c.getAttribute('aria-busy'))).toEqual(['true', 'true', null])
     expect([slotOf('Oregano'), slotOf('Italian Parsley')]).toEqual([5, 4])
@@ -521,6 +529,7 @@ describe('PlanPage', () => {
     state.swapFails = true
     fireEvent.dragStart(cell(30), { dataTransfer })
     fireEvent.drop(cell(basil), { dataTransfer })
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 30, b: basil })
     expect([slotOf('Oregano'), slotOf('Basil')]).toEqual([30, basil])
     expect(calls.layout.mock.lastCall?.[0].overrides).toBeUndefined()
@@ -714,6 +723,7 @@ describe('PlanPage', () => {
     fireEvent.change(panel().getByLabelText('Plant'), { target: { value: 'borage' } })
     startSwap(cell(30))
     fireEvent.click(cell(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 30, b: 4 })
     rerender(<PlanPage />)
 
@@ -931,6 +941,7 @@ describe('PlanPage', () => {
 
     // A pod with a plant in it swaps records, and a plan on the other side follows.
     onSwap(4, free)
+    fireEvent.click(screen.getByRole('button', { name: 'Record move' }))
     expect(calls.swapPods).toHaveBeenLastCalledWith({ a: 4, b: free })
     rerender(<PlanPage />)
     expect(at(free)).toMatchObject({ plant: 'Oregano', status: 'growing' })
