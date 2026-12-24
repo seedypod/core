@@ -14,7 +14,7 @@ import type { Context } from '../server/context'
 import type { PodLabel } from '../store/types'
 import { jpegSize } from '../vision/jpegSize'
 import { CAMERAS, cropPixels, podRegions, type Camera, type PodRegions } from '../vision/regions'
-import type { TarEntry } from './tar'
+import type { StreamEntry, TarEntry } from './tar'
 
 export interface ExportWindow {
   from: string
@@ -117,36 +117,48 @@ export function datasetName(unit: string, w: ExportWindow): string {
 }
 
 /** The archive's files, produced lazily so stills are read one at a time. */
-export async function* datasetEntries(ctx: Context, w: ExportWindow): AsyncGenerator<TarEntry> {
+export async function* datasetEntries(ctx: Context, w: ExportWindow, signal?: AbortSignal): AsyncGenerator<StreamEntry> {
   const settings = ctx.store.settings.get()
   const root = datasetName(settings.unitName, w)
   const mtime = (ctx.now?.() ?? new Date()).getTime() / 1000
   const file = (name: string, bytes: Uint8Array): TarEntry => ({ name: `${root}/${name}`, bytes, mtime })
 
   const captures = capturesIn(ctx, w)
-  const analyses = ctx.store.analyses.range(w.from, w.to)
-  const telemetry = telemetryIn(ctx, w)
   const labels = ctx.store.podLabels.range(w.from, w.to)
   const regions = regionsOf(ctx)
   const podCodes = ctx.store.podCodes.pairs()
   const dismissals = ctx.store.dismissals.range(w.from, w.to)
   const system = ctx.hal.snapshot().system
 
-  yield file('manifest.json', json({
-    format: DATASET_FORMAT,
-    exportedAt: new Date(mtime * 1000).toISOString(),
-    window: { from: w.from, to: w.to },
-    unit: { name: settings.unitName, id: system?.unitId ?? null, model: system?.model ?? null, timezone: settings.timezone },
-    core: ctx.version,
-    primaryAnalyzer: settings.primaryAnalyzer,
-    analyzers: ctx.analysis.list().map(({ primary, ...a }) => ({ ...a, primary })),
-    counts: { captures: captures.length, analyses: analyses.length, telemetry: telemetry.length, labels: labels.length, podCodes: podCodes.length, dismissals: dismissals.length },
-    images: w.images,
-  }))
-  yield file('README.md', enc.encode(README))
-  yield file('captures.jsonl', jsonl(captures.map(c => ({ id: c.id, camera: c.camera, ts: c.ts, bytes: c.bytes, image: w.images && !c.path.startsWith('data:') ? `images/${c.id}.jpg` : null }))))
-  yield file('analyses.jsonl', jsonl(analyses))
-  yield file('telemetry.jsonl', jsonl(telemetry))
+  const staged = await ctx.store.stageDataset?.(w.from, w.to, signal)
+  try {
+    const analyses = staged ? null : ctx.store.analyses.range(w.from, w.to)
+    const telemetry = staged ? null : telemetryIn(ctx, w)
+    yield file('manifest.json', json({
+      format: DATASET_FORMAT,
+      exportedAt: new Date(mtime * 1000).toISOString(),
+      window: { from: w.from, to: w.to },
+      unit: { name: settings.unitName, id: system?.unitId ?? null, model: system?.model ?? null, timezone: settings.timezone },
+      core: ctx.version,
+      primaryAnalyzer: settings.primaryAnalyzer,
+      analyzers: ctx.analysis.list().map(({ primary, ...a }) => ({ ...a, primary })),
+      counts: { captures: captures.length, analyses: staged?.analyses.count ?? analyses?.length, telemetry: staged?.telemetry.count ?? telemetry?.length, labels: labels.length, podCodes: podCodes.length, dismissals: dismissals.length },
+      images: w.images,
+    }))
+    yield file('README.md', enc.encode(README))
+    yield file('captures.jsonl', jsonl(captures.map(c => ({ id: c.id, camera: c.camera, ts: c.ts, bytes: c.bytes, image: w.images && !c.path.startsWith('data:') ? `images/${c.id}.jpg` : null }))))
+    if (staged) {
+      yield { name: `${root}/analyses.jsonl`, mtime, ...staged.analyses }
+      yield { name: `${root}/telemetry.jsonl`, mtime, ...staged.telemetry }
+    }
+    else {
+      yield file('analyses.jsonl', jsonl(analyses ?? []))
+      yield file('telemetry.jsonl', jsonl(telemetry ?? []))
+    }
+  }
+  finally {
+    await staged?.close()
+  }
   const stills = new Set(captures.filter(c => !c.path.startsWith('data:')).map(c => c.id))
   yield file('labels.jsonl', jsonl(await labelRows(ctx, w, labels, regions, stills)))
   yield file('regions.json', json(regions))

@@ -9,6 +9,7 @@ import { SimHal } from '../../hardware/sim'
 import { createCore } from '../../server/bootstrap'
 import { appRouter } from '../../server/routers/app'
 import { createCallerFactory } from '../../server/trpc'
+import { SqliteStore } from '../../store/sqlite'
 import { MemoryStore } from '../../store/memory'
 import type { PodLabel } from '../../store/types'
 import { cropPixels } from '../../vision/regions'
@@ -68,6 +69,26 @@ function untar(bytes: Uint8Array): string {
 }
 
 describe('tar writer', () => {
+  it('releases a streaming entry on cancellation without reading the rest', async () => {
+    const closed = vi.fn()
+    async function* chunks() {
+      try {
+        yield Uint8Array.of(1)
+        yield Uint8Array.of(2)
+      }
+      finally {
+        closed()
+      }
+    }
+    const reader = tarStream((async function* () {
+      yield { name: 'x', size: 2, mtime: 0, chunks: chunks() }
+    })()).getReader()
+    await reader.read()
+    await reader.read()
+    await reader.cancel()
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
   it('writes headers the system tar accepts, padded to 512-byte blocks', async () => {
     const chunks = entryChunks({ name: 'x/hello.txt', bytes: new TextEncoder().encode('hi\n'), mtime: 0 })
     expect(chunks.reduce((n, c) => n + c.length, 0) % 512).toBe(0)
@@ -99,6 +120,31 @@ describe('dataset export', () => {
     expect((await c.datasets.summary({ from: '2026-01-01T00:00:00Z' })).captures).toBe(4)
     for (const read of reads) expect(read).not.toHaveBeenCalled()
     await expect(c.datasets.summary({ from: 'nope' })).rejects.toThrow(/ISO/)
+  })
+
+  it('streams a SQLite snapshot with UTF-8 scores and late, buffered readings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    dirs.push(dir)
+    const store = new SqliteStore({ url: join(dir, 'test.db') })
+    try {
+      const ts = '2026-10-30T00:00:00Z'
+      const detail = { text: '🌿'.repeat(40000) }
+      store.analyses.add([{ captureId: 'a', ts, camera: 'upper', analyzer: 'test', version: 1, slot: 1, source: 'remote', metric: 'cover', value: 1, detail, artifact: null }])
+      store.telemetry.add([{ ts, sensor: 'ph', value: 6 }])
+      store.telemetry.flush()
+      store.telemetry.add([{ ts: '2026-10-25T00:00:00Z', sensor: 'ph', value: 5 }, { ts, sensor: 'ph', value: 7 }])
+      const { app } = createApp({ ctx: { ...await unit(), store } })
+      const res = await app.request('/api/datasets/export?images=0')
+      const folder = untar(new Uint8Array(await res.arrayBuffer()))
+      const read = (name: string) => readFileSync(join(folder, readdirSync(folder).find(n => n.startsWith('seedypod-')) ?? '', name), 'utf8')
+      expect(JSON.parse(read('manifest.json'))).toMatchObject({ counts: { analyses: 1, telemetry: 3 } })
+      expect(JSON.parse(read('analyses.jsonl'))).toMatchObject({ detail })
+      expect(read('telemetry.jsonl').trim().split('\n').map(line => (JSON.parse(line) as { value: number }).value)).toEqual([5, 6, 7])
+      expect(readdirSync(dir).some(name => name.startsWith('.export-'))).toBe(false)
+    }
+    finally {
+      store.close()
+    }
   })
 
   it('streams a tar of manifest, JSONL tables, metadata and stills over HTTP', async () => {

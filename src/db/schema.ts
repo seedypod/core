@@ -237,6 +237,7 @@ export const analysisResults = sqliteTable('analysis_results', {
   artifact: text(),
 }, t => [
   uniqueIndex('analysis_results_key').on(t.captureId, t.analyzer, t.version, t.slot, t.metric),
+  index('analysis_ts').on(t.ts),
   index('analysis_results_series').on(t.analyzer, t.metric, t.slot, t.ts),
 ])
 

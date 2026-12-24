@@ -421,7 +421,11 @@ export interface ExternalSource {
 /** One sample of the SD card's sectors-written counter; `bytes` were written since the previous sample. */
 export interface FlashSample { ts: string, sectors: number, bytes: number }
 
+interface DatasetFile { count: number, size: number, chunks: AsyncIterable<Uint8Array> }
+export interface DatasetFiles { analyses: DatasetFile, telemetry: DatasetFile, close(): Promise<void> }
+
 export interface Store {
+  stageDataset?(from: string, to: string, signal?: AbortSignal): Promise<DatasetFiles>
   settings: {
     get(): DeviceSettings
     update(patch: Partial<Omit<DeviceSettings, 'updatedAt'>>): DeviceSettings

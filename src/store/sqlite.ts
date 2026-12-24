@@ -1,3 +1,4 @@
+import { stage } from '../datasets/stage'
 import Database from 'better-sqlite3'
 import { and, asc, between, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -249,6 +250,41 @@ export class SqliteStore implements Store {
       this.db.update(t.scheduleLibrary).set({ lastUsedAt: ts }).where(eq(t.scheduleLibrary.id, id)).run()
     },
     remove: (id: string): boolean => this.db.delete(t.scheduleLibrary).where(eq(t.scheduleLibrary.id, id)).run().changes > 0,
+  }
+
+  get stageDataset() {
+    return this.sqlite.memory ? undefined : this.stageSnapshot.bind(this)
+  }
+
+  /** A second connection pins a WAL snapshot only while encoding, never while downloading. */
+  private async stageSnapshot(from: string, to: string, signal?: AbortSignal) {
+    const db = new Database(this.sqlite.name, { readonly: true })
+    try {
+      db.exec('BEGIN')
+      const held = this.heldTelemetry.filter(p => p.ts >= from && p.ts <= to).sort((a, b) => a.ts.localeCompare(b.ts))
+      const scores = db.prepare<[string, string], typeof t.analysisResults.$inferSelect>('SELECT * FROM analysis_results WHERE ts BETWEEN ? AND ? ORDER BY ts, id')
+      const samples = db.prepare<[string, string, string], TelemetryPoint>('SELECT ts, sensor, value FROM telemetry WHERE sensor = ? AND ts BETWEEN ? AND ? ORDER BY ts, id')
+      function* analyses() {
+        for (const row of scores.iterate(from, to)) yield rowToAnalysis(row)
+      }
+      function* telemetry() {
+        for (const sensor of SensorId.options) {
+          const pending = held.filter(p => p.sensor === sensor)
+          let i = 0
+          for (const row of samples.iterate(sensor, from, to)) {
+            while (i < pending.length && (pending[i] as TelemetryPoint).ts < row.ts) yield pending[i++]
+            yield row
+          }
+          yield* pending.slice(i)
+        }
+      }
+      // Establish the snapshot before the first await, alongside the buffer copy.
+      db.prepare('SELECT id FROM telemetry LIMIT 1').get()
+      return await stage(dirname(this.sqlite.name), analyses(), telemetry(), signal)
+    }
+    finally {
+      db.close()
+    }
   }
 
   datasetCounts(from: string, to: string) {

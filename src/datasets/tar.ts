@@ -47,9 +47,29 @@ export function entryChunks(e: TarEntry): Uint8Array[] {
   return [header(e.name, e.bytes.length, e.mtime ?? Date.now() / 1000), e.bytes, new Uint8Array(pad)]
 }
 
-/** A tar stream over lazily produced entries, ending with the two zero blocks. */
-export function tarStream(entries: AsyncIterable<TarEntry>): ReadableStream<Uint8Array> {
-  const it = entries[Symbol.asyncIterator]()
+export type StreamEntry = TarEntry | { name: string, mtime: number, size: number, chunks: AsyncIterable<Uint8Array> }
+
+async function* blocks(entries: AsyncIterable<StreamEntry>) {
+  for await (const entry of entries) {
+    if ('bytes' in entry) {
+      yield* entryChunks(entry)
+      continue
+    }
+    yield header(entry.name, entry.size, entry.mtime)
+    let left = entry.size
+    for await (const chunk of entry.chunks) {
+      left -= chunk.length
+      if (left < 0) throw new Error('Tar entry exceeded declared length')
+      yield chunk
+    }
+    if (left) throw new Error('Short tar entry')
+    if (entry.size % BLOCK) yield new Uint8Array(BLOCK - entry.size % BLOCK)
+  }
+  yield new Uint8Array(BLOCK * 2)
+}
+
+export function tarStream(entries: AsyncIterable<StreamEntry>): ReadableStream<Uint8Array> {
+  const it = blocks(entries)
   let done = false
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -57,14 +77,14 @@ export function tarStream(entries: AsyncIterable<TarEntry>): ReadableStream<Uint
       const next = await it.next()
       if (next.done) {
         done = true
-        controller.enqueue(new Uint8Array(BLOCK * 2))
         controller.close()
         return
       }
-      for (const c of entryChunks(next.value)) if (c.length) controller.enqueue(c)
+      if (!done) controller.enqueue(next.value)
     },
     async cancel() {
-      await it.return?.()
+      done = true
+      await it.return(undefined)
     },
   })
 }
