@@ -62,15 +62,7 @@ function telemetryIn(ctx: Context, w: ExportWindow) {
 }
 
 export function summarize(ctx: Context, w: ExportWindow): DatasetSummary {
-  const captures = capturesIn(ctx, w)
-  return {
-    ...w,
-    captures: captures.length,
-    analyses: ctx.store.analyses.range(w.from, w.to).length,
-    telemetry: telemetryIn(ctx, w).length,
-    labels: ctx.store.podLabels.range(w.from, w.to).length,
-    imageBytes: captures.reduce((n, c) => n + c.bytes, 0),
-  }
+  return { ...w, ...ctx.store.datasetCounts(w.from, w.to) }
 }
 
 /** One line of `labels.jsonl`: the label, the pod's plant then, and where its pod's crop is in the still. */

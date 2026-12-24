@@ -1,4 +1,4 @@
-import type { SensorId } from '../hardware/contract'
+import { SensorId } from '../hardware/contract'
 import type { ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, RecordedActuator, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import type { AutomationRule } from '../autopilot/types'
 import { DEFAULT_SETTINGS, NURSERY_PODS, POD_LABELS, profileKey } from './types'
@@ -225,6 +225,20 @@ export class MemoryStore implements Store {
       if (r) r.lastUsedAt = ts
     },
     remove: (id: string): boolean => this.savedRows.delete(id),
+  }
+
+  datasetCounts(from: string, to: string) {
+    const inside = ({ ts }: { ts: string }) => ts >= from && ts <= to
+    const totals = { captures: 0, imageBytes: 0, analyses: 0, labels: 0, telemetry: 0 }
+    for (const c of this.captureRows) {
+      if (!inside(c)) continue
+      totals.captures++
+      totals.imageBytes += c.bytes
+    }
+    for (const row of this.analysisRows) if (inside(row)) totals.analyses++
+    for (const label of this.labelRows.values()) if (inside(label)) totals.labels++
+    for (const point of this.points) if (inside(point) && SensorId.options.includes(point.sensor)) totals.telemetry++
+    return totals
   }
 
   captures = {

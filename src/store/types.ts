@@ -491,6 +491,8 @@ export interface Store {
     markUsed(id: string, ts: string): void
     remove(id: string): boolean
   }
+  /** Inclusive export window, including buffered telemetry and records whose photos were pruned. */
+  datasetCounts(from: string, to: string): { captures: number, imageBytes: number, analyses: number, labels: number, telemetry: number }
   captures: {
     add(c: Capture): void
     list(camera?: 'upper' | 'lower', limit?: number): Capture[]

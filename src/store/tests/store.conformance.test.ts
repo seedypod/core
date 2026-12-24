@@ -22,6 +22,24 @@ for (const [name, make] of impls) {
     let store: Store
     afterEach(() => store?.close())
 
+    it('counts export rows across both boundaries and before and after telemetry flush', () => {
+      store = make()
+      const [from, to] = ['2026-01-02', '2026-01-03'] as const
+      expect(store.datasetCounts(from, to)).toEqual({ captures: 0, imageBytes: 0, analyses: 0, labels: 0, telemetry: 0 })
+      for (const ts of ['2026-01-01', from, to, '2026-01-04']) {
+        const photo = { captureId: ts, ts, camera: 'upper' as const, slot: 1 }
+        if (ts !== from) store.captures.add({ id: ts, ts, camera: 'upper', path: ts, bytes: 123 })
+        store.analyses.add([{ ...photo, analyzer: 'green-threshold', version: 1, source: 'device', metric: 'green_fraction', value: 0.1, detail: null, artifact: null }])
+        store.podLabels.set({ ...photo, label: 'empty', labelledAt: '2026-01-05', plant: null, plantedAt: null })
+        store.telemetry.add([{ sensor: 'air_temp', value: 20, ts }])
+        if (ts === from) store.telemetry.flush()
+      }
+      const expected = { captures: 1, imageBytes: 123, analyses: 2, labels: 2, telemetry: 2 }
+      expect(store.datasetCounts(from, to)).toEqual(expected)
+      store.telemetry.flush()
+      expect(store.datasetCounts(from, to)).toEqual(expected)
+    })
+
     it('settings have defaults and patch', () => {
       store = make()
       expect(store.settings.get().thinningReminderDays).toBe(14)

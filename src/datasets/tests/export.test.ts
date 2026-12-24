@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../../server/app'
 import { MemorySink } from '../../camera/captures'
 import { SimHal } from '../../hardware/sim'
@@ -92,9 +92,12 @@ describe('dataset export', () => {
   })
 
   it('summarises what an export would contain', async () => {
-    const c = createCallerFactory(appRouter)(await unit())
+    const ctx = await unit()
+    const reads = [vi.spyOn(ctx.store.captures, 'list'), vi.spyOn(ctx.store.analyses, 'range'), vi.spyOn(ctx.store.podLabels, 'range'), vi.spyOn(ctx.store.telemetry, 'range')]
+    const c = createCallerFactory(appRouter)(ctx)
     expect(await c.datasets.summary()).toMatchObject({ captures: 3, analyses: 60, telemetry: 1, labels: 5, images: true })
     expect((await c.datasets.summary({ from: '2026-01-01T00:00:00Z' })).captures).toBe(4)
+    for (const read of reads) expect(read).not.toHaveBeenCalled()
     await expect(c.datasets.summary({ from: 'nope' })).rejects.toThrow(/ISO/)
   })
 

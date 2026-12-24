@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, between, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -249,6 +249,21 @@ export class SqliteStore implements Store {
       this.db.update(t.scheduleLibrary).set({ lastUsedAt: ts }).where(eq(t.scheduleLibrary.id, id)).run()
     },
     remove: (id: string): boolean => this.db.delete(t.scheduleLibrary).where(eq(t.scheduleLibrary.id, id)).run().changes > 0,
+  }
+
+  datasetCounts(from: string, to: string) {
+    const n = sql<number>`count(*)`
+    const photos = this.db.select({ captures: n, imageBytes: sql<number>`coalesce(sum(${t.captures.bytes}), 0)` })
+      .from(t.captures).where(between(t.captures.ts, from, to)).get() ?? { captures: 0, imageBytes: 0 }
+    const analyses = this.db.select({ n }).from(t.analysisResults).where(between(t.analysisResults.ts, from, to)).get()?.n ?? 0
+    const labels = this.db.select({ n }).from(t.podLabels).where(between(t.podLabels.ts, from, to)).get()?.n ?? 0
+    // Match the archive's sensor list even on databases from older releases.
+    let telemetry = this.db.select({ n }).from(t.telemetry)
+      .where(and(inArray(t.telemetry.sensor, SensorId.options), between(t.telemetry.ts, from, to))).get()?.n ?? 0
+    for (const p of this.heldTelemetry) {
+      if (p.ts >= from && p.ts <= to && SensorId.options.includes(p.sensor)) telemetry++
+    }
+    return { ...photos, analyses, labels, telemetry }
   }
 
   captures = {
