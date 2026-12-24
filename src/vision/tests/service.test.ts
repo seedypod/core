@@ -54,6 +54,24 @@ describe('AnalysisService', () => {
     expect(store.analyses.forCapture('l1').length).toBeGreaterThan(0)
   })
 
+  it('services fresh frames between historical jobs and survives a failed read', async () => {
+    const order: number[] = []
+    const { svc, store, sink } = setup(async ({ bytes }) => {
+      order.push(bytes[0] ?? 0)
+      if (order.length === 1) {
+        svc.enqueue(cap('old'), Uint8Array.of(8))
+        svc.enqueue(cap('live'), Uint8Array.of(9))
+      }
+      return null
+    })
+    for (const id of ['1', '2', '3']) store.captures.add(cap(id, 'upper', id))
+    vi.spyOn(sink, 'get').mockResolvedValueOnce(Uint8Array.of(3)).mockRejectedValueOnce(new Error('read')).mockResolvedValueOnce(Uint8Array.of(1))
+    svc.rerun('green-threshold')
+    await svc.idle()
+    expect(order).toEqual([3, 9, 1])
+    expect(svc.status()).toMatchObject({ dropped: 1, failed: 1, backfill: null })
+  })
+
   describe('a still found to be damaged', () => {
     const row = (captureId: string, over: Partial<AnalysisRow> = {}): AnalysisRow => ({ captureId, ts: '2026-01-01T00:00:00Z', camera: 'upper', analyzer: 'green-threshold', version: 1, source: 'device', slot: 1, metric: 'green_fraction', value: 0.13, detail: null, artifact: null, ...over })
 

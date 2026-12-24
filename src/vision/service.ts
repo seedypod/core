@@ -80,8 +80,19 @@ export class AnalysisService {
     this.backfill = { analyzer: analyzerId, done: 0, total: captures.length }
     for (const capture of captures) {
       this.chain = this.chain.then(async () => {
-        const bytes = await this.o.sink.get(capture.path)
-        if (bytes) await this.analyse(capture, bytes, [analyzerId])
+        // Let captures arrive between historical jobs, even with a synchronous sink.
+        await new Promise(resolve => setTimeout(resolve, 0))
+        while (this.waiting.size) {
+          const next = this.waiting.keys().next()
+          if (!next.done) await this.drain(next.value)
+        }
+        try {
+          const bytes = await this.o.sink.get(capture.path)
+          if (bytes) await this.analyse(capture, bytes, [analyzerId])
+        }
+        catch {
+          this.failed++
+        }
         if (this.backfill) this.backfill.done++
       })
     }
