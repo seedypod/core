@@ -112,6 +112,7 @@ for (const [name, make] of impls) {
       store = make()
       const a = store.alerts.raise('water_low', '151.4 cm', 't1')
       const b = store.alerts.raise('water_low', '151.9 cm', 't2', { live: true })
+      expect(store.alerts.recent(1)[0]?.detail).toBe('151.9 cm')
       expect(b).toMatchObject({ id: a.id, detail: '151.9 cm', raisedAt: 't1' })
       expect(store.alerts.list({ activeOnly: true })[0]?.detail).toBe('151.9 cm')
       expect(store.alerts.clear('water_low', 't3')).toMatchObject({ active: false, detail: '151.9 cm' })

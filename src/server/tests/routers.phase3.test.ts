@@ -47,6 +47,18 @@ describe('phase 3 routers', () => {
     }
   })
 
+  it('shows care, refused watering and light and pump readings in the feed', async () => {
+    const { store, c } = caller()
+    const ts = '2026-10-31T11:00:00.000Z'
+    store.tankActions.add({ ts, kind: 'feed', amount: 1, unit: 'tsp', product: 'MaxiGro', note: '', source: 'user' }, ts)
+    store.schedules.recordRun({ key: 'test', scheduleId: 'water', firedAt: ts, result: 'refused: low' })
+    store.actuatorEvents.add({ ts, actuator: 'light', level: 70 })
+    store.actuatorEvents.add({ ts, actuator: 'pump', level: 0 })
+    store.actuatorEvents.add({ ts: '2026-10-31T11:01:00.000Z', actuator: 'pump', level: null })
+    expect((await c.grow.activity()).map(e => e.detail)).toEqual(['Reading lost', 'feed · MaxiGro', 'refused: low', '70%', 'Off'])
+    expect((await c.schedules.receipts()).pump[0]?.status).toBe('refused')
+  })
+
   it('filters the garden feed to one plant after a move', async () => {
     const { c, store } = caller()
     await c.grow.updatePod({ slot: 1, plant: 'Basil', status: 'seeded' })

@@ -18,7 +18,12 @@ vi.mock('@/src/utils/trpc', async () => {
     trpc: {
       useUtils: () => ({ camera: { invalidate }, alerts: { invalidate } }),
       camera: {
-        restart: { useMutation: () => ({ mutate: (input: unknown) => capture.calls.push(input) }) },
+        restart: { useMutation: (opts: { onSettled: () => void }) => ({
+          mutate: (input: unknown) => {
+            capture.calls.push(input)
+            opts.onSettled()
+          },
+        }) },
         list: { useQuery: (input: { camera: string }) => ({ data: data.get(`frames-${input.camera}`) }) },
         capture: { useMutation: (o?: { onSettled?: () => void }) => {
           const [error, setError] = useState<Error | null>(null)
@@ -200,4 +205,15 @@ describe('buckets', () => {
     expect(grouped[0]?.[0]).toBe(0)
     expect(grouped.at(-1)?.[1]).toBe(199)
   })
+})
+
+it('resets only the confirmed camera', () => {
+  render(<CamerasPage />)
+  const buttons = screen.getAllByRole('button', { name: 'Restart camera' })
+  fireEvent.click(buttons[0] as HTMLElement)
+  fireEvent.click(screen.getByText('Cancel'))
+  expect(capture.calls).toEqual([])
+  fireEvent.click(buttons[1] as HTMLElement)
+  fireEvent.click(screen.getByText('Restart and capture'))
+  expect(capture.calls).toEqual([{ camera: 'lower' }])
 })

@@ -439,3 +439,29 @@ describe('check helpers', () => {
     expect(checkSummary([{ state: 'ok' }, { state: 'idle' }, { state: 'down' }])).toEqual({ passing: 2, total: 3 })
   })
 })
+
+describe('garden and device history', () => {
+  it('follows a plant across moves and returns to the garden feed', () => {
+    data.set('grow.activity', [{ title: 'Basil', plantId: 'b1', detail: 'Moved to pod 4', ts: at(12) }])
+    page()
+    fireEvent.click(screen.getByRole('button', { name: /Basil/ }))
+    expect(screen.getByText('Plant history')).toBeTruthy()
+    expect(screen.getByText('Moved to pod 4')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'All activity' }))
+    expect(screen.getByText('Garden activity')).toBeTruthy()
+  })
+
+  it('distinguishes requested and observed watering times and light levels', () => {
+    data.set('schedules.receipts', {
+      light: { actual: 45, target: 60, source: 'manual' },
+      pump: [
+        { key: 'a', firedAt: at(8), durationS: 90, tries: 2, startedAt: at(8), endedAt: at(8, 1), result: 'ok', status: 'fault', fault: 'low water' },
+        { key: 'b', firedAt: at(9), tries: 1, result: 'refused: cooldown', status: 'refused' },
+      ],
+    })
+    page()
+    expect(screen.getByText(/45% observed.*60% scheduled.*manual/)).toBeTruthy()
+    expect(screen.getByText(/90s requested.*Try 2.*fault.*60s observed.*low water/)).toBeTruthy()
+    expect(screen.getByText(/refused.*cooldown/)).toBeTruthy()
+  })
+})

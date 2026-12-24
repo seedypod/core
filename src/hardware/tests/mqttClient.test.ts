@@ -261,3 +261,17 @@ describe('the dry-run guard', () => {
     expect(seen).toEqual(['pumpRun'])
   })
 })
+
+it('requests a targeted reset and reports old HAL versions and device errors', async () => {
+  const fetchImpl = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+  const client = new MqttHalClient({ unitId: U, mqtt: new FakeMqtt(), httpBase: 'http://hald', fetchImpl })
+  await client.restartCamera('lower')
+  expect(fetchImpl).toHaveBeenCalledWith('http://hald/camera/lower/restart', expect.objectContaining({ method: 'POST' }))
+  await expect(client.restartCamera('upper')).rejects.toThrow(/needs updating/)
+  await expect(client.restartCamera('lower')).rejects.toThrow('busy')
+  await expect(client.restartCamera('lower')).rejects.toThrow(/HTTP 500/)
+})

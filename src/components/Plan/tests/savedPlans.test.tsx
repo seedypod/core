@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SavedPlan } from '../planSummary'
+import { physicalChanges, type SavedPlan } from '../planSummary'
 import { SavedPlans, UNDO_MS } from '../SavedPlans'
 
 const ids = ['basil', 'italian-parsley', 'chives', 'catnip', 'cilantro', 'green-bok-choy', 'kale', 'kale-lacinato', 'perpetual-spinach']
@@ -111,4 +111,12 @@ describe('SavedPlans', () => {
     render(<SavedPlans {...props()} plans={[]} />)
     expect(screen.getByText(/Pick plants above, then save a plan/)).toBeTruthy()
   })
+})
+
+it('only lists existing plants affected by the plan', () => {
+  const pods = Array.from({ length: 30 }, (_, i) => ({ slot: i + 1, plant: i === 24 ? 'basil' : null, status: i === 24 || i === 0 ? 'growing' : 'empty' }))
+  expect(physicalChanges(order, pods, catalog)).toEqual(['Pod 25 · basil → basil (replace record)'])
+  expect(physicalChanges({ ...order, model: 'nursery' }, pods, catalog)).toEqual([])
+  const replant = { ...order, layout: { ...order.layout, overrides: { replant: true } } }
+  expect(physicalChanges(replant, pods, catalog)).toEqual(['Pod 1 · Remove Unnamed plant'])
 })

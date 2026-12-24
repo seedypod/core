@@ -492,6 +492,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restart_only_accepts_known_and_available_cameras() {
+        let (app, _, _) = app();
+        for (name, status) in [
+            ("unknown", StatusCode::NOT_FOUND),
+            ("lower", StatusCode::SERVICE_UNAVAILABLE),
+            ("upper", StatusCode::NO_CONTENT),
+        ] {
+            let request = Request::post(format!("/camera/{name}/restart"))
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), status);
+        }
+    }
+
+    #[tokio::test]
     async fn camera_serves_jpeg_reports_failures_and_404s_unknowns() {
         let (app, rx, _) = app();
         let (st, ct, body) = get_path(&app, "/camera/upper.jpg").await;
