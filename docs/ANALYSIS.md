@@ -39,17 +39,26 @@ Both count only what can be a plant, in two steps (version 2, from
   tower, every pod now reads 2 % or less.
 - **Whose plant it is.** Each connected blob of plant pixels counts for a pod
   only when it grows from that pod: its centre lies in the pod's box, or it
-  reaches the middle third of the box, where the cup is. The leaves of a large
+  reaches the dashed cup area, initially the middle third of the box. The leaves of a large
   plant that spill over the edge of an empty neighbour's box don't count there,
   and plants that have grown into each other still count for each pod they grow
   from. Specks too small to be a seedling count for no one.
+
+### Fresh photos during a re-run
+
+When you re-run an analyser, the unit handles the newest live photo from each
+camera between stored photos. A newer waiting photo from the same camera
+replaces the older one. The photo already being scored finishes first.
+If a stored photo cannot be read, the queue continues. If the TypeScript
+worker stops responding for three minutes, the next job starts a new worker
+with the current model settings. Re-run the analyser to retry a missed photo.
 
 ### Pod boxes
 
 Each pod is scored on a box around its cup. The defaults were measured on a
 Gardyn Home 3.0's stills, one box per cup centred on its opening
 (`src/vision/regions.ts`). The **Pod bounds** view on the Analysis screen draws
-them over the stills, each with its dashed middle third, so you can see what
+them over the stills, each with a dashed cup area, so you can see what
 each pod is scored on.
 Beside each photo (below it on a phone), a tower map lays out that camera's 15
 pods as the tower stands: three poles, numbered across then down, each cell
@@ -65,7 +74,14 @@ from the pod's, and **Use suggested** moves the pod's box there.
 If your camera sits a little differently, press **Edit boxes** in that view.
 Drag a box onto its pod's cup, and drag its corner to fit the plant. You can
 also focus a box and move it with the arrow keys, or resize it with Shift and
-the arrow keys. If a camera can't see a pod at all (slot 28's cup sits below
+the arrow keys. Then drag the dashed square over the cup opening, or hold
+Alt while pressing the arrow keys. This changes which leaves the two
+leaf-cover analysers count without changing the crop used by the pod-state
+model. The optional `cup.x` and `cup.y` in each box locate the square's
+top left as fractions of the outer box, from 0 to 2/3 on each axis. Moving
+or resizing the outer box preserves that relative position.
+
+If a camera can't see a pod at all (slot 28's cup sits below
 the lower frame, so its box may land on bare pipe), remove that box with its
 **×** or Delete. The pod is then left unscored on that camera until you
 **Put back** its box. **Save boxes** keeps them per camera. **Reset to measured**
@@ -369,6 +385,13 @@ listed as one neither fix can settle. Scripts use
 `{"plant": "Basil"}`, and `DELETE /api/vision/pod-codes/{code}`.
 
 ## Export a dataset
+
+The preview counts rows and recorded photo bytes without decoding the full
+archive. On a unit with a file-backed database, the download first writes
+analysis and telemetry records to a temporary file beside the database.
+Allow free space for both JSONL files, even when you exclude photos.
+If the unit is low on space, export a shorter date range. The temporary file
+is released after those entries stream or the download closes.
 
 **Analysis → Export a dataset** downloads a tar for the last 7, 30 or 90 days,
 with or without the photos. Scripts can use
