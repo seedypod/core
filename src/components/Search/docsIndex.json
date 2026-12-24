@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-21T09:42:40.697Z",
+  "generatedAt": "2026-12-24T03:19:34.270Z",
   "base": "https://seedypod.github.io",
   "pages": [
     {
@@ -54,6 +54,10 @@
         {
           "title": "On the unit",
           "anchor": "on-the-unit"
+        },
+        {
+          "title": "Fresh photos during a re-run",
+          "anchor": "fresh-photos-during-a-re-run"
         },
         {
           "title": "Pod boxes",
@@ -217,6 +221,75 @@
       "keywords": ""
     },
     {
+      "path": "/core/external-sources/",
+      "title": "External sources",
+      "section": "User guide",
+      "description": "Readings from a device off the unit: what an external source is, the Sensors screen's list and dialogs step by step, how a device posts pH, EC and water temperature with its token, how long a reading…",
+      "headings": [
+        {
+          "title": "When to use one",
+          "anchor": "when-to-use-one"
+        },
+        {
+          "title": "How it works",
+          "anchor": "how-it-works"
+        },
+        {
+          "title": "The screen, step by step",
+          "anchor": "the-screen-step-by-step"
+        },
+        {
+          "title": "Before any source exists",
+          "anchor": "before-any-source-exists"
+        },
+        {
+          "title": "Add source",
+          "anchor": "add-source"
+        },
+        {
+          "title": "The list",
+          "anchor": "the-list"
+        },
+        {
+          "title": "Post readings",
+          "anchor": "post-readings"
+        },
+        {
+          "title": "Fresh readings, and who owns a quantity",
+          "anchor": "fresh-readings-and-who-owns-a-quantity"
+        },
+        {
+          "title": "See them against the light and the pump",
+          "anchor": "see-them-against-the-light-and-the-pump"
+        },
+        {
+          "title": "Read the light’s and pump’s times",
+          "anchor": "read-the-lights-and-pumps-times"
+        },
+        {
+          "title": "Be told when the pump runs",
+          "anchor": "be-told-when-the-pump-runs"
+        },
+        {
+          "title": "Connect the sensorpod box",
+          "anchor": "connect-the-sensorpod-box"
+        },
+        {
+          "title": "Troubleshooting",
+          "anchor": "troubleshooting"
+        },
+        {
+          "title": "What doesn’t show them yet",
+          "anchor": "what-doesnt-show-them-yet"
+        },
+        {
+          "title": "For developers",
+          "anchor": "for-developers"
+        }
+      ],
+      "keywords": ""
+    },
+    {
       "path": "/core/feeding/",
       "title": "Feeding and water quality",
       "section": "User guide",
@@ -245,6 +318,10 @@
         {
           "title": "Keep a tank log",
           "anchor": "keep-a-tank-log"
+        },
+        {
+          "title": "Top-offs the unit sees by itself",
+          "anchor": "top-offs-the-unit-sees-by-itself"
         }
       ],
       "keywords": ""
@@ -433,6 +510,14 @@
           "anchor": "alerts-and-what-to-do"
         },
         {
+          "title": "Check scheduled watering and light",
+          "anchor": "check-scheduled-watering-and-light"
+        },
+        {
+          "title": "Garden activity and plant history",
+          "anchor": "garden-activity-and-plant-history"
+        },
+        {
           "title": "Health checks",
           "anchor": "health-checks"
         },
@@ -447,6 +532,10 @@
         {
           "title": "Check which camera is which",
           "anchor": "check-which-camera-is-which"
+        },
+        {
+          "title": "Restart one camera",
+          "anchor": "restart-one-camera"
         },
         {
           "title": "Reseat a camera cable",
@@ -568,6 +657,10 @@
           "anchor": "your-schedules"
         },
         {
+          "title": "Did the pump run?",
+          "anchor": "did-the-pump-run"
+        },
+        {
           "title": "Safety",
           "anchor": "safety"
         },
@@ -576,13 +669,13 @@
           "anchor": "from-other-tools"
         }
       ],
-      "keywords": ""
+      "keywords": "watering confirmation pump receipts missed watering unconfirmed retrying stopped"
     },
     {
       "path": "/core/sensors/",
       "title": "Adding a probe",
       "section": "User guide",
-      "description": "Fit a pH, EC or water-temperature probe, add it from the Sensors screen, calibrate it, and remove it.",
+      "description": "Fit a pH, EC or water-temperature probe, add it from the Sensors screen, calibrate it, and remove it; or register an external source, a device off the unit that posts those readings to it and can ask…",
       "headings": [
         {
           "title": "1. Wire it",
@@ -601,11 +694,32 @@
           "anchor": "4-remove-it"
         },
         {
+          "title": "External sources",
+          "anchor": "external-sources"
+        },
+        {
           "title": "For developers",
           "anchor": "for-developers"
         }
       ],
       "keywords": ""
+    },
+    {
+      "path": "/core/studio-camera/",
+      "title": "Gardyn Studio camera",
+      "section": "User guide",
+      "description": "Check the single USB camera on a Gardyn Studio, identify a missing camera alert and test the proposed portrait setting.",
+      "headings": [
+        {
+          "title": "Check what the Pi sees",
+          "anchor": "check-what-the-pi-sees"
+        },
+        {
+          "title": "Test the proposed one-camera setup",
+          "anchor": "test-the-proposed-one-camera-setup"
+        }
+      ],
+      "keywords": "Studio 2.0 camera_missing one camera rotate portrait USB"
     },
     {
       "path": "/core/web-ui/",
@@ -690,7 +804,7 @@
           "anchor": "kiosk"
         }
       ],
-      "keywords": ""
+      "keywords": "physical moves record move plant history restart camera calibrate cup garden activity"
     },
     {
       "path": "/developers/",
@@ -1247,6 +1361,10 @@
           "anchor": "amendment-2026-11-06-phase-4-as-built"
         },
         {
+          "title": "Amendment 2026-12-18: the light’s and pump’s changes",
+          "anchor": "amendment-2026-12-18-the-lights-and-pumps-changes"
+        },
+        {
           "title": "Recommended card",
           "anchor": "recommended-card"
         }
@@ -1413,6 +1531,10 @@
         {
           "title": "Implementation order",
           "anchor": "implementation-order"
+        },
+        {
+          "title": "Amendment (2026-12-17): superseded by ADR 0033",
+          "anchor": "amendment-2026-12-17-superseded-by-adr-0033"
         }
       ],
       "keywords": ""
@@ -1676,6 +1798,190 @@
         {
           "title": "Decision",
           "anchor": "decision"
+        },
+        {
+          "title": "Consequences",
+          "anchor": "consequences"
+        }
+      ],
+      "keywords": ""
+    },
+    {
+      "path": "/developers/adr/0033-external-readings/",
+      "title": "ADR 0033: Readings from external sources",
+      "section": "Developers",
+      "description": "Any device can post pH, EC and water-temperature readings to core over a token-authenticated REST endpoint; core merges them into the unit's sensors and drops them when they go stale. Supersedes ADR…",
+      "headings": [
+        {
+          "title": "Context",
+          "anchor": "context"
+        },
+        {
+          "title": "Decision",
+          "anchor": "decision"
+        },
+        {
+          "title": "Sources",
+          "anchor": "sources"
+        },
+        {
+          "title": "The endpoint",
+          "anchor": "the-endpoint"
+        },
+        {
+          "title": "Merging",
+          "anchor": "merging"
+        },
+        {
+          "title": "Trust",
+          "anchor": "trust"
+        },
+        {
+          "title": "Consequences",
+          "anchor": "consequences"
+        },
+        {
+          "title": "Implementation notes",
+          "anchor": "implementation-notes"
+        },
+        {
+          "title": "Implementation order",
+          "anchor": "implementation-order"
+        }
+      ],
+      "keywords": ""
+    },
+    {
+      "path": "/developers/adr/0034-events/",
+      "title": "ADR 0034: Events for charts",
+      "section": "Developers",
+      "description": "A device that charts readings can ask core when the grow light was on and when the pump ran, over a token-authenticated REST endpoint, and shade those times behind its lines. Core records what the…",
+      "headings": [
+        {
+          "title": "Context",
+          "anchor": "context"
+        },
+        {
+          "title": "Decision",
+          "anchor": "decision"
+        },
+        {
+          "title": "The endpoint",
+          "anchor": "the-endpoint"
+        },
+        {
+          "title": "Why pull, and why REST",
+          "anchor": "why-pull-and-why-rest"
+        },
+        {
+          "title": "Auth",
+          "anchor": "auth"
+        },
+        {
+          "title": "What is recorded",
+          "anchor": "what-is-recorded"
+        },
+        {
+          "title": "The write budget (ADR 0021)",
+          "anchor": "the-write-budget-adr-0021"
+        },
+        {
+          "title": "Retention",
+          "anchor": "retention"
+        },
+        {
+          "title": "Limits",
+          "anchor": "limits"
+        },
+        {
+          "title": "Core’s own charts",
+          "anchor": "cores-own-charts"
+        },
+        {
+          "title": "Consequences",
+          "anchor": "consequences"
+        },
+        {
+          "title": "Amendment 2026-12-19: the top-up kind",
+          "anchor": "amendment-2026-12-19-the-top-up-kind"
+        },
+        {
+          "title": "Implementation order",
+          "anchor": "implementation-order"
+        }
+      ],
+      "keywords": ""
+    },
+    {
+      "path": "/developers/adr/0035-pump-run-hints/",
+      "title": "ADR 0035: Telling a source when the pump runs",
+      "section": "Developers",
+      "description": "Core posts a short hint to an external source that asked for it when the pump turns on and when a run ends, so the device can read faster while a watering stirs the tank. It is the one request the…",
+      "headings": [
+        {
+          "title": "Context",
+          "anchor": "context"
+        },
+        {
+          "title": "Decision",
+          "anchor": "decision"
+        },
+        {
+          "title": "Asking",
+          "anchor": "asking"
+        },
+        {
+          "title": "The message",
+          "anchor": "the-message"
+        },
+        {
+          "title": "Which sources are told",
+          "anchor": "which-sources-are-told"
+        },
+        {
+          "title": "Best-effort, and off the pump’s path",
+          "anchor": "best-effort-and-off-the-pumps-path"
+        },
+        {
+          "title": "What it is not",
+          "anchor": "what-it-is-not"
+        },
+        {
+          "title": "Consequences",
+          "anchor": "consequences"
+        }
+      ],
+      "keywords": ""
+    },
+    {
+      "path": "/developers/adr/0036-top-off-detection/",
+      "title": "ADR 0036: Recognising a top-off in the EC readings",
+      "section": "Developers",
+      "description": "A sudden fall in EC is plain water going into the tank, not drift. Core detects it by a fixed rule shared with the sensors box, logs it in the tank log as detected, and holds trends, chores and…",
+      "headings": [
+        {
+          "title": "Context",
+          "anchor": "context"
+        },
+        {
+          "title": "Decision",
+          "anchor": "decision"
+        },
+        {
+          "title": "The rule",
+          "anchor": "the-rule"
+        },
+        {
+          "title": "Where the state lives",
+          "anchor": "where-the-state-lives"
+        },
+        {
+          "title": "What a detection does",
+          "anchor": "what-a-detection-does"
+        },
+        {
+          "title": "What it doesn’t do",
+          "anchor": "what-it-doesnt-do"
         },
         {
           "title": "Consequences",
@@ -2082,7 +2388,12 @@
       "title": "Testing",
       "section": "Developers",
       "description": "Coverage gates live in Codecov (codecov.yml), flags javascript and rust.",
-      "headings": [],
+      "headings": [
+        {
+          "title": "Coverage and mutation passes",
+          "anchor": "coverage-and-mutation-passes"
+        }
+      ],
       "keywords": ""
     },
     {
@@ -2137,6 +2448,10 @@
           "anchor": "alerts"
         },
         {
+          "title": "Garden alerts and watering Live Activity",
+          "anchor": "garden-alerts-and-watering-live-activity"
+        },
+        {
           "title": "Settings",
           "anchor": "settings"
         },
@@ -2169,7 +2484,7 @@
           "anchor": "what-runs-where"
         }
       ],
-      "keywords": "ios iphone app bonjour demo mode api key xcode"
+      "keywords": "ios iphone app bonjour demo mode api key xcode garden alerts local notifications live activity watering countdown"
     },
     {
       "path": "/knowledge/",
@@ -2208,6 +2523,10 @@
         {
           "title": "Failure modes",
           "anchor": "failure-modes"
+        },
+        {
+          "title": "HydroBoost alternative and system cleaning",
+          "anchor": "hydroboost-alternative-and-system-cleaning"
         },
         {
           "title": "Maintainer report",
@@ -2321,6 +2640,31 @@
       "section": "Knowledge",
       "description": "Imported from knowledge/plants/index.md in seedypod/core. Edit it there, not here.",
       "headings": [],
+      "keywords": ""
+    },
+    {
+      "path": "/knowledge/plants/basil-pests/",
+      "title": "Basil and pests",
+      "section": "Knowledge",
+      "description": "Whether basil, purple or green, keeps pests off neighbouring plants: what the studies found, why it doesn't carry over to an indoor tower, and the aphid risk basil carries itself.",
+      "headings": [
+        {
+          "title": "What the studies found",
+          "anchor": "what-the-studies-found"
+        },
+        {
+          "title": "Why it doesn’t carry over to a tower",
+          "anchor": "why-it-doesnt-carry-over-to-a-tower"
+        },
+        {
+          "title": "For planning",
+          "anchor": "for-planning"
+        },
+        {
+          "title": "Gaps",
+          "anchor": "gaps"
+        }
+      ],
       "keywords": ""
     },
     {

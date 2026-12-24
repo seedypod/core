@@ -46,6 +46,17 @@ describe('search index', () => {
     expect(top('drifting')[0]?.description).toBe('Dry run')
   })
 
+  it.each([
+    ['garden activity', '/status'],
+    ['plant history', '/status'],
+    ['watering confirmation', '/status'],
+    ['restart camera', '/cameras'],
+    ['calibrate cup', '/analysis'],
+    ['physical move', '/plan'],
+  ])('finds the control for %s with the offline docs present', (phrase, route) => {
+    expect(withDocs(phrase)[0]?.href).toBe(route)
+  })
+
   it('returns nothing for an empty query or no match', () => {
     expect(top('   ')).toEqual([])
     expect(top('zzzz')).toEqual([])
