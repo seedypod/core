@@ -11,6 +11,7 @@ import type { PodState } from '@/src/components/Grow/towerScene'
 import { TowerView } from '@/src/components/Grow/TowerView'
 import { useSwapPods } from '@/src/components/Grow/useSwapPods'
 import { Button, Card, CardHeader, GhostIcon, InlineError, SectionLabel } from '@/src/components/ds/core'
+import { Modal } from '@/src/components/ds/feedback'
 import { SegmentedControl, TextField } from '@/src/components/ds/forms'
 import { PageHeader } from '@/src/components/ds/layout'
 import { plantFacts } from '@/src/plants/catalog'
@@ -225,6 +226,7 @@ export function PlanPage() {
   const [hovered, setHovered] = useState<{ from: number, to: number } | null>(null)
   const [swapping, setSwapping] = useState<number | null>(null)
   // A swap shows at once: until the unit has the records and the plan is laid out again, its two pods trade places here.
+  const [review, setReview] = useState<{ from: number, to: number, snapshot: string } | null>(null)
   const [moving, setMoving] = useState<{ from: number, to: number } | null>(null)
   const chooseView = (v: View) => {
     setView(v)
@@ -282,7 +284,9 @@ export function PlanPage() {
     const was = edited
     setMoving({ from, to })
     if (bySlot.has(from) || bySlot.has(to)) swap(from, to)
-    swapPods.mutate({ a: from, b: to }, {
+    const pair = [from, to].map(slot => pods.data?.find(p => p.slot === slot))
+    const reviewed = pair.every(p => p?.plantId) ? JSON.stringify(pair.map(p => [p?.updatedAt, p?.plantId])) : undefined
+    swapPods.mutate({ a: from, b: to, reviewed }, {
       onError: () => {
         setEdited(was)
         setMoving(null)
@@ -290,9 +294,10 @@ export function PlanPage() {
     })
   }
   // Any pod onto any other, on the grid or the tower: pods with a plant in either swap their records, plans alone their pins. One swap at a time.
+  const snapshot = (a: number, b: number) => JSON.stringify([a, b].map(slot => [pods.data?.find(p => p.slot === slot), bySlot.get(slot)?.plantId]))
   const exchange = (from: number, to: number) => {
     if (from === to || moving) return
-    if (planted.has(from) || planted.has(to)) move(from, to)
+    if (planted.has(from) || planted.has(to)) setReview({ from, to, snapshot: snapshot(from, to) })
     else if (bySlot.has(from) || bySlot.has(to)) swap(from, to)
   }
   const bump = (id: string, d: number) => {
@@ -509,6 +514,8 @@ export function PlanPage() {
       <SectionLabel>Saved plans</SectionLabel>
       <SavedPlans
         plans={plans.data ?? []}
+        ready={!!pods.data && !!everything.data && !swapPods.isPending}
+        pods={pods.data ?? []}
         catalog={everything.data?.plants ?? []}
         editing={opened?.id ?? null}
         onOpen={(p) => {
@@ -523,9 +530,47 @@ export function PlanPage() {
           setSwapping(null)
           document.getElementById('plan-layout')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
         }}
-        onApply={id => apply.mutate({ id })}
+        onApply={(id, reviewed) => apply.mutate({ id, reviewed })}
         onRemove={id => remove.mutate({ id })}
       />
+      {review && (
+        <Modal open title="Review physical move" onClose={() => setReview(null)}>
+          <div className="flex flex-col gap-3 text-sm">
+            {[review.from, review.to].map((slot, i) => {
+              const other = i ? review.from : review.to
+              const actual = planted.get(slot)
+              const planned = bySlot.get(slot)
+              return (
+                <p key={slot}>
+                  Pod
+                  {slot}
+                  {' '}
+                  →
+                  {other}
+                  {' '}
+                  ·
+                  {actual ? `Move ${actual.plant ?? 'the yCube'}` : planned ? `${planned.plantName} (plan only)` : 'Empty'}
+                </p>
+              )
+            })}
+            <p>Move the yCubes first. Plant records follow them. Camera history stays at each position.</p>
+            {review.snapshot !== snapshot(review.from, review.to)
+              ? <InlineError>The layout changed. Close and review the move again.</InlineError>
+              : (
+                  <Button
+                    disabled={!!moving}
+                    onClick={() => {
+                      setReview(null)
+                      move(review.from, review.to)
+                    }}
+                  >
+                    Record move
+                  </Button>
+                )}
+            <Button autoFocus onClick={() => setReview(null)}>Cancel</Button>
+          </div>
+        </Modal>
+      )}
       <CustomPlantDialog open={editing !== null} plant={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
       {apply.data && (
         <p className="text-[12px] text-fg-2">{`Applied: ${apply.data.seeded.length} pods seeded${apply.data.scheduled.length ? `, ${apply.data.scheduled.length} scheduled` : ''}.`}</p>

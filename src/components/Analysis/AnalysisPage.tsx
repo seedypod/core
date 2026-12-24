@@ -389,7 +389,7 @@ function useCalibration() {
   const [done, setDone] = useState(false)
   const stored = (camera: Camera): PodRegions => {
     const row = saved.data?.find(r => r.camera === camera)
-    return row ? Object.fromEntries(row.regions.map(({ slot, x, y, w, h }) => [slot, { x, y, w, h }])) : podRegions(camera)
+    return row ? Object.fromEntries(row.regions.map(({ slot, x, y, w, h, cup }) => [slot, { x, y, w, h, ...(cup && { cup }) }])) : podRegions(camera)
   }
   const boxes = (camera: Camera) => draft?.[camera] ?? stored(camera)
   const removed = (camera: Camera, regions = boxes(camera)) => cameraSlots(camera).filter(s => !regions[s])
@@ -446,7 +446,7 @@ function Calibrate({ c, cameras }: { c: Calibration, cameras: Camera[] }) {
     <div className="-mt-1 flex flex-col gap-2 text-xs text-fg-3">
       <p>
         {c.draft
-          ? 'Drag a box onto its pod\'s cup and its corner to fit the plant. Arrow keys move the focused box; Shift with them resizes it. Remove a box (× or Delete) where this camera can\'t see its pod.'
+          ? 'Drag a box onto its pod\'s cup and its corner to fit the plant. Drag the dashed square over the cup. Arrows move the box, Shift resizes it and Alt moves the cup. Remove a box (× or Delete) where this camera can\'t see its pod.'
           : 'Each pod counts plant inside its box that grows from it: centred in the box, or reaching the dashed middle.'}
       </p>
       {cameras.map((camera) => {

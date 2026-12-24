@@ -112,7 +112,12 @@ describe('plan mode over MCP', () => {
     expect(saved.layout.assignments.map(a => [a.slot, a.plantId])).toEqual([[2, 'bunching-onions'], [29, 'catnip']])
     expect((await c.planner.layout({ model: 'home', plants, respectExisting: true, overrides: saved.layout.overrides ?? undefined })).assignments).toEqual(saved.layout.assignments)
 
-    await c.planner.applyPlan({ id: 'r' })
+    await c.grow.updatePod({ slot: 29, plant: 'Mint', status: 'growing' })
+    const mint = store.pods.origin(29)
+    await expect(c.planner.applyPlan({ id: 'r', reviewed: 'old' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const reviewed = JSON.stringify([saved.updatedAt, (await c.grow.pods()).map(p => [p.updatedAt, p.plantId])])
+    await c.planner.applyPlan({ id: 'r', reviewed })
+    expect(store.pods.history(mint.plantId)[0]?.detail).toBe('Removed')
     const pod = (slot: number) => store.pods.list().find(p => p.slot === slot)
     expect(pod(29)).toMatchObject({ plant: 'Catnip', plantedAt: '2026-11-09', status: 'seeded', notes: expect.stringContaining('moved from pod 2') })
     expect(pod(2)).toMatchObject({ plant: 'Bunching Onions', plantedAt: '2026-11-09', status: 'seeded', notes: expect.stringContaining('moved from pod 7') })

@@ -5,7 +5,7 @@ import { buckets, cameraFailure, CamerasPage, failureHint } from '../CamerasPage
 
 const { data, capture, invalidate } = vi.hoisted(() => ({
   data: new Map<string, unknown>(),
-  capture: { calls: [] as unknown[], fail: new Set<string>() },
+  capture: { resets: [] as unknown[], calls: [] as unknown[], fail: new Set<string>() },
   invalidate: vi.fn(),
 }))
 
@@ -18,6 +18,12 @@ vi.mock('@/src/utils/trpc', async () => {
     trpc: {
       useUtils: () => ({ camera: { invalidate }, alerts: { invalidate } }),
       camera: {
+        restart: { useMutation: (opts: { onSettled: () => void }) => ({
+          mutate: (input: unknown) => {
+            capture.resets.push(input)
+            opts.onSettled()
+          },
+        }) },
         list: { useQuery: (input: { camera: string }) => ({ data: data.get(`frames-${input.camera}`) }) },
         capture: { useMutation: (o?: { onSettled?: () => void }) => {
           const [error, setError] = useState<Error | null>(null)
@@ -55,6 +61,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
   data.clear()
   capture.calls = []
+  capture.resets = []
   capture.fail.clear()
   invalidate.mockReset()
   // Newest first, as the API returns them.
@@ -69,6 +76,15 @@ afterEach(() => {
 })
 
 describe('CamerasPage', () => {
+  it('requires confirmation and targets only the chosen camera', () => {
+    render(<CamerasPage />)
+    fireEvent.click(within(screen.getByTestId('camera-lower')).getByText('Restart camera'))
+    expect(capture.resets).toEqual([])
+    fireEvent.click(screen.getByText('Restart and capture'))
+    expect(capture.calls).toEqual([])
+    expect(capture.resets).toEqual([{ camera: 'lower' }])
+  })
+
   it('sums the last two days of frames under the timelapse interval', () => {
     render(<CamerasPage />)
     expect(screen.getByText('Timelapse every 60 min · 3 frames in the last 2 days')).toBeTruthy()
@@ -191,4 +207,16 @@ describe('buckets', () => {
     expect(grouped[0]?.[0]).toBe(0)
     expect(grouped.at(-1)?.[1]).toBe(199)
   })
+})
+
+it('resets only the confirmed camera', () => {
+  render(<CamerasPage />)
+  const buttons = screen.getAllByRole('button', { name: 'Restart camera' })
+  fireEvent.click(buttons[0] as HTMLElement)
+  fireEvent.click(screen.getByText('Cancel'))
+  expect(capture.resets).toEqual([])
+  fireEvent.click(buttons[1] as HTMLElement)
+  fireEvent.click(screen.getByText('Restart and capture'))
+  expect(capture.calls).toEqual([])
+  expect(capture.resets).toEqual([{ camera: 'lower' }])
 })

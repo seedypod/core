@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEventBus } from '../../lib/eventBus'
+import { swapPodRecords } from '../../vision/podOrder'
 import { Recorder } from '../../telemetry/recorder'
 import { MemoryStore } from '../memory'
 import { defaultMigrationsFolder, MAX_HELD_TELEMETRY, SqliteStore } from '../sqlite'
@@ -21,6 +22,24 @@ for (const [name, make] of impls) {
   describe(`${name} conformance`, () => {
     let store: Store
     afterEach(() => store?.close())
+
+    it('counts export rows across both boundaries and before and after telemetry flush', () => {
+      store = make()
+      const [from, to] = ['2026-01-02', '2026-01-03'] as const
+      expect(store.datasetCounts(from, to)).toEqual({ captures: 0, imageBytes: 0, analyses: 0, labels: 0, telemetry: 0 })
+      for (const ts of ['2026-01-01', from, to, '2026-01-04']) {
+        const photo = { captureId: ts, ts, camera: 'upper' as const, slot: 1 }
+        if (ts !== from) store.captures.add({ id: ts, ts, camera: 'upper', path: ts, bytes: 123 })
+        store.analyses.add([{ ...photo, analyzer: 'green-threshold', version: 1, source: 'device', metric: 'green_fraction', value: 0.1, detail: null, artifact: null }])
+        store.podLabels.set({ ...photo, label: 'empty', labelledAt: '2026-01-05', plant: null, plantedAt: null })
+        store.telemetry.add([{ sensor: 'air_temp', value: 20, ts }])
+        if (ts === from) store.telemetry.flush()
+      }
+      const expected = { captures: 1, imageBytes: 123, analyses: 2, labels: 2, telemetry: 2 }
+      expect(store.datasetCounts(from, to)).toEqual(expected)
+      store.telemetry.flush()
+      expect(store.datasetCounts(from, to)).toEqual(expected)
+    })
 
     it('settings have defaults and patch', () => {
       store = make()
@@ -51,6 +70,43 @@ for (const [name, make] of impls) {
       expect(store.schedules.list()).toHaveLength(0)
     })
 
+    it('persists the final attempt alongside its original schedule time', () => {
+      store = make()
+      store.schedules.recordRun({ key: 'k', scheduleId: 'water', firedAt: 't', result: 'pending' })
+      const attempt = { startedAt: 't2', durationS: 60, tries: 2, end: { endedAt: 't3', endedBy: 'fault' as const, fault: 'dry' } }
+      store.schedules.setRunResult('k', 'fired', attempt)
+      expect(store.schedules.recentRuns()[0]).toMatchObject({ firedAt: 't', attempt })
+    })
+
+    it('preserves an explicit origin through renaming and rolls back a failed move', () => {
+      store = make()
+      store.pods.update(1, { plant: 'basil', status: 'growing' }, 'a')
+      const origin = store.pods.origin(1)
+      store.pods.update(1, { plant: 'Basil' }, 'b', origin)
+      expect(store.pods.origin(1)).toEqual(origin)
+      const history = store.pods.history()
+      expect(() => store.pods.transaction(() => {
+        swapPodRecords(store, 1, 2, 'c')
+        throw new Error('interrupted')
+      })).toThrow('interrupted')
+      expect(store.pods.list()[0]?.plant).toBe('Basil')
+      expect(store.pods.history()).toEqual(history)
+    })
+
+    it('separates identical plants through swaps, cuts and replanting', () => {
+      store = make()
+      for (const slot of [1, 2]) store.pods.update(slot, { plant: 'Basil', status: 'growing' }, 'a')
+      const first = store.pods.origin(1).plantId
+      const other = store.pods.origin(2).plantId
+      swapPodRecords(store, 1, 2, 'b')
+      store.pods.update(2, { lastHarvestAt: 'c' }, 'c')
+      store.pods.update(2, { status: 'empty', plant: null }, 'd')
+      store.pods.update(2, { status: 'seeded', plant: 'Basil' }, 'e')
+      expect(store.pods.origin(2).plantId).not.toBe(first)
+      expect(store.pods.origin(1).plantId).toBe(other)
+      expect(store.pods.history(first).map(e => e.detail)).toEqual(['Removed', 'Harvested', 'Moved from pod 1', 'Added · growing'])
+    })
+
     it('alerts raise once per kind, clear, acknowledge, dismiss', () => {
       store = make()
       const a = store.alerts.raise('water_low', 'low', '2026-01-01T00:00:00Z')
@@ -71,6 +127,7 @@ for (const [name, make] of impls) {
       store = make()
       const a = store.alerts.raise('water_low', '151.4 cm', 't1')
       const b = store.alerts.raise('water_low', '151.9 cm', 't2', { live: true })
+      expect(store.alerts.recent(1)[0]?.detail).toBe('151.9 cm')
       expect(b).toMatchObject({ id: a.id, detail: '151.9 cm', raisedAt: 't1' })
       expect(store.alerts.list({ activeOnly: true })[0]?.detail).toBe('151.9 cm')
       expect(store.alerts.clear('water_low', 't3')).toMatchObject({ active: false, detail: '151.9 cm' })

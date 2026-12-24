@@ -1,5 +1,6 @@
-import type { SensorId } from '../hardware/contract'
-import type { ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, RecordedActuator, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
+import { SensorId } from '../hardware/contract'
+import { plantChange } from './plantChange'
+import type { PlantEvent, PlantOrigin, ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, RecordedActuator, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import type { AutomationRule } from '../autopilot/types'
 import { DEFAULT_SETTINGS, NURSERY_PODS, POD_LABELS, profileKey } from './types'
 
@@ -73,14 +74,15 @@ export class MemoryStore implements Store {
       this.runs.push(run)
       return true
     },
-    setRunResult: (key: string, result: string): void => {
+    setRunResult: (key: string, result: string, attempt?: NonNullable<ScheduleRun['attempt']>): void => {
       const run = this.runs.find(r => r.key === key)
-      if (run) run.result = result
+      if (run) Object.assign(run, { result, ...(attempt && { attempt }) })
     },
     recentRuns: (limit = 50): ScheduleRun[] => this.runs.slice(-limit).reverse(),
   }
 
   alerts = {
+    recent: (limit: number) => this.alerts.list().slice(0, limit),
     list: (opts?: { activeOnly?: boolean }): AlertRow[] =>
       this.alertRows.filter(a => !opts?.activeOnly || a.active).slice().sort((a, b) => b.raisedAt.localeCompare(a.raisedAt)),
     raise: (kind: string, detail: string, ts: string): AlertRow => {
@@ -161,13 +163,34 @@ export class MemoryStore implements Store {
     history: (): GrowCycle[] => [...this.cycles].reverse(),
   }
 
+  private readonly plantLog: PlantEvent[] = []
   pods = {
+    transaction: <T>(work: () => T): T => {
+      const rows = new Map(this.podRows)
+      const events = this.plantLog.length
+      const plans = structuredClone(this.planRows)
+      const cycles = structuredClone(this.cycles)
+      try {
+        return work()
+      }
+      catch (error) {
+        this.plantLog.length = events
+        for (const [slot, row] of rows) this.podRows.set(slot, row)
+        for (const [id, plan] of plans) this.planRows.set(id, plan)
+        this.cycles.splice(0, this.cycles.length, ...cycles)
+        throw error
+      }
+    },
+    origin: (slot: number) => ({ slot, plantId: this.plantLog.findLast(e => e.slot === slot)?.plantId ?? `initial-${slot}` }),
+    history: (plantId?: string) => this.plantLog.filter(e => !plantId || e.plantId === plantId).slice(-100).reverse(),
     list: (): Pod[] => [...this.podRows.values()].sort((a, b) => a.slot - b.slot),
-    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string): Pod => {
+    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string, origin?: PlantOrigin): Pod => {
       const prev = this.podRows.get(slot)
       if (!prev) throw new Error(`no pod ${slot}`)
       const moved = patch.status !== undefined && patch.status !== prev.status
       const row = { ...prev, ...patch, updatedAt: ts, statusSince: moved ? ts : prev.statusSince }
+      const event = plantChange(prev, row, this.pods.origin(slot), origin)
+      if (event) this.plantLog.push({ id: this.plantLog.length + 1, ...event })
       this.podRows.set(slot, row)
       return row
     },
@@ -225,6 +248,20 @@ export class MemoryStore implements Store {
       if (r) r.lastUsedAt = ts
     },
     remove: (id: string): boolean => this.savedRows.delete(id),
+  }
+
+  datasetCounts(from: string, to: string) {
+    const inside = ({ ts }: { ts: string }) => ts >= from && ts <= to
+    const totals = { captures: 0, imageBytes: 0, analyses: 0, labels: 0, telemetry: 0 }
+    for (const c of this.captureRows) {
+      if (!inside(c)) continue
+      totals.captures++
+      totals.imageBytes += c.bytes
+    }
+    for (const row of this.analysisRows) if (inside(row)) totals.analyses++
+    for (const label of this.labelRows.values()) if (inside(label)) totals.labels++
+    for (const point of this.points) if (inside(point) && SensorId.options.includes(point.sensor)) totals.telemetry++
+    return totals
   }
 
   captures = {

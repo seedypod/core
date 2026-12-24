@@ -1,5 +1,6 @@
+import { stage } from '../datasets/stage'
 import Database from 'better-sqlite3'
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, between, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -9,7 +10,8 @@ import { SensorId } from '../hardware/contract'
 import type { AutomationRule } from '../autopilot/types'
 import * as t from '../db/schema'
 import { downsample, pointKey, windowed } from './memory'
-import type { ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, RecordedActuator, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
+import { plantChange } from './plantChange'
+import type { PlantEvent, PlantOrigin, ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, RecordedActuator, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import { DEFAULT_SETTINGS, LAST_POST_WRITE_MS, NURSERY_PODS, POD_LABELS, profileKey } from './types'
 
 export interface SqliteStoreOptions {
@@ -113,15 +115,18 @@ export class SqliteStore implements Store {
       const r = this.db.insert(t.scheduleRuns).values(run).onConflictDoNothing().run()
       return r.changes > 0
     },
-    setRunResult: (key: string, result: string): void => {
-      this.db.update(t.scheduleRuns).set({ result }).where(eq(t.scheduleRuns.key, key)).run()
+    setRunResult: (key: string, result: string, attempt?: NonNullable<ScheduleRun['attempt']>): void => {
+      this.db.update(t.scheduleRuns).set({ result, attempt }).where(eq(t.scheduleRuns.key, key)).run()
     },
     recentRuns: (limit = 50): ScheduleRun[] =>
-      this.db.select({ scheduleId: t.scheduleRuns.scheduleId, key: t.scheduleRuns.key, firedAt: t.scheduleRuns.firedAt, result: t.scheduleRuns.result })
-        .from(t.scheduleRuns).orderBy(desc(t.scheduleRuns.id)).limit(limit).all(),
+      this.db.select({ scheduleId: t.scheduleRuns.scheduleId, key: t.scheduleRuns.key, firedAt: t.scheduleRuns.firedAt, result: t.scheduleRuns.result, attempt: t.scheduleRuns.attempt })
+        .from(t.scheduleRuns).orderBy(desc(t.scheduleRuns.id)).limit(limit).all()
+        .map(({ attempt, ...run }) => attempt ? { ...run, attempt } : run),
   }
 
   alerts = {
+    recent: (limit: number) => this.db.select().from(t.alerts).orderBy(desc(t.alerts.id)).limit(limit).all()
+      .map(r => ({ ...r, detail: this.liveDetail.get(r.id) ?? r.detail })),
     list: (opts?: { activeOnly?: boolean }): AlertRow[] => {
       const q = this.db.select().from(t.alerts)
       const rows = opts?.activeOnly ? q.where(eq(t.alerts.active, true)).all() : q.all()
@@ -190,15 +195,25 @@ export class SqliteStore implements Store {
   }
 
   pods = {
+    transaction: <T>(work: () => T): T => this.sqlite.transaction(work).immediate(),
+    origin: (slot: number): PlantOrigin => {
+      const row = this.db.select({ plantId: t.plantEvents.plantId }).from(t.plantEvents)
+        .where(eq(t.plantEvents.slot, slot)).orderBy(desc(t.plantEvents.id)).limit(1).get()
+      return { slot, plantId: row?.plantId ?? `initial-${slot}` }
+    },
+    history: (plantId?: string): PlantEvent[] => this.db.select().from(t.plantEvents)
+      .where(plantId ? eq(t.plantEvents.plantId, plantId) : undefined).orderBy(desc(t.plantEvents.id)).limit(100).all(),
     list: (): Pod[] => this.db.select().from(t.pods).orderBy(asc(t.pods.slot)).all(),
-    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string): Pod => {
+    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string, origin?: PlantOrigin): Pod => this.sqlite.transaction(() => {
       const prev = this.db.select().from(t.pods).where(eq(t.pods.slot, slot)).get()
       if (!prev) throw new Error(`no pod ${slot}`)
       const moved = patch.status !== undefined && patch.status !== prev.status
       const r = this.db.update(t.pods).set({ ...patch, updatedAt: ts, ...(moved ? { statusSince: ts } : {}) }).where(eq(t.pods.slot, slot)).returning().get()
       if (!r) throw new Error(`no pod ${slot}`)
+      const event = plantChange(prev, r, this.pods.origin(slot), origin)
+      if (event) this.db.insert(t.plantEvents).values(event).run()
       return r
-    },
+    })(),
   }
 
   nursery = {
@@ -249,6 +264,56 @@ export class SqliteStore implements Store {
       this.db.update(t.scheduleLibrary).set({ lastUsedAt: ts }).where(eq(t.scheduleLibrary.id, id)).run()
     },
     remove: (id: string): boolean => this.db.delete(t.scheduleLibrary).where(eq(t.scheduleLibrary.id, id)).run().changes > 0,
+  }
+
+  get stageDataset() {
+    return this.sqlite.memory ? undefined : this.stageSnapshot.bind(this)
+  }
+
+  /** A second connection pins a WAL snapshot only while encoding, never while downloading. */
+  private async stageSnapshot(from: string, to: string, signal?: AbortSignal) {
+    const db = new Database(this.sqlite.name, { readonly: true })
+    try {
+      db.exec('BEGIN')
+      const held = this.heldTelemetry.filter(p => p.ts >= from && p.ts <= to).sort((a, b) => a.ts.localeCompare(b.ts))
+      const scores = db.prepare<[string, string], typeof t.analysisResults.$inferSelect>('SELECT * FROM analysis_results WHERE ts BETWEEN ? AND ? ORDER BY ts, id')
+      const samples = db.prepare<[string, string, string], TelemetryPoint>('SELECT ts, sensor, value FROM telemetry WHERE sensor = ? AND ts BETWEEN ? AND ? ORDER BY ts, id')
+      function* analyses() {
+        for (const row of scores.iterate(from, to)) yield rowToAnalysis(row)
+      }
+      function* telemetry() {
+        for (const sensor of SensorId.options) {
+          const pending = held.filter(p => p.sensor === sensor)
+          let i = 0
+          for (const row of samples.iterate(sensor, from, to)) {
+            while (i < pending.length && (pending[i] as TelemetryPoint).ts < row.ts) yield pending[i++]
+            yield row
+          }
+          yield* pending.slice(i)
+        }
+      }
+      // Establish the snapshot before the first await, alongside the buffer copy.
+      db.prepare('SELECT id FROM telemetry LIMIT 1').get()
+      return await stage(dirname(this.sqlite.name), analyses(), telemetry(), signal)
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  datasetCounts(from: string, to: string) {
+    const n = sql<number>`count(*)`
+    const photos = this.db.select({ captures: n, imageBytes: sql<number>`coalesce(sum(${t.captures.bytes}), 0)` })
+      .from(t.captures).where(between(t.captures.ts, from, to)).get() ?? { captures: 0, imageBytes: 0 }
+    const analyses = this.db.select({ n }).from(t.analysisResults).where(between(t.analysisResults.ts, from, to)).get()?.n ?? 0
+    const labels = this.db.select({ n }).from(t.podLabels).where(between(t.podLabels.ts, from, to)).get()?.n ?? 0
+    // Match the archive's sensor list even on databases from older releases.
+    let telemetry = this.db.select({ n }).from(t.telemetry)
+      .where(and(inArray(t.telemetry.sensor, SensorId.options), between(t.telemetry.ts, from, to))).get()?.n ?? 0
+    for (const p of this.heldTelemetry) {
+      if (p.ts >= from && p.ts <= to && SensorId.options.includes(p.sensor)) telemetry++
+    }
+    return { ...photos, analyses, labels, telemetry }
   }
 
   captures = {

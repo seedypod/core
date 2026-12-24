@@ -146,6 +146,10 @@ describe('vision router (ADR-0019)', () => {
 
     await expect(c.vision.setRegions({ camera: 'upper', regions: [{ slot: 16, x: 0, y: 0, w: 0.1, h: 0.1 }] })).rejects.toThrow(/pod 16 is not on the upper camera/)
     await expect(c.vision.setRegions({ camera: 'upper', regions: [], removed: [28] })).rejects.toThrow(/pod 28 is not on the upper camera/)
+    const cup = { x: 0, y: 0.5 }
+    const box = DEFAULT_REGIONS.lower[16] as { x: number, y: number, w: number, h: number }
+    await c.vision.setRegions({ camera: 'lower', regions: [{ slot: 16, ...box, cup }] })
+    expect(ctx.store.settings.get().podRegions?.lower?.[16]).toEqual({ ...box, cup })
     await c.vision.setRegions({ camera: 'lower', regions: null })
     await c.vision.setRegions({ camera: 'upper', regions: [] })
     expect(ctx.store.settings.get().podRegions).toBeNull()

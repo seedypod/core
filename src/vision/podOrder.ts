@@ -120,5 +120,7 @@ export function swapPodRecords(store: Pick<Store, 'pods'>, a: number, b: number,
   if (!pa || !pb) throw new Error(`no pod ${pa ? b : a}`)
   if (a === b) return [pa, pb]
   const holds = (p: Pod) => ({ plant: p.plant, plantedAt: p.plantedAt, status: p.status, notes: p.notes, lastHarvestAt: p.lastHarvestAt })
-  return [store.pods.update(a, holds(pb), ts), store.pods.update(b, holds(pa), ts)]
+  const fromA = store.pods.origin(a)
+  const fromB = store.pods.origin(b)
+  return store.pods.transaction(() => [store.pods.update(a, holds(pb), ts, fromB), store.pods.update(b, holds(pa), ts, fromA)])
 }

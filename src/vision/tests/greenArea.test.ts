@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { coverByPod, growthTrend, isGreen, isLeafColour } from '../greenArea'
 
 describe('green area', () => {
+  it('credits shared leaves where the calibrated cup touches them', () => {
+    const mask = new Uint8Array(18 * 9)
+    mask.fill(1, 0, 12)
+    const left = { x: 0, y: 0, w: 9, h: 9 }
+    const right = { ...left, x: 9 }
+    expect(coverByPod(mask, 18, 9, { 1: left, 2: right })[2]).toBe(0)
+    expect(coverByPod(mask, 18, 9, { 1: left, 2: { ...right, cup: { x: 0, y: 0 } } })[2]).toBe(3 / 81)
+  })
+
   it('classifies leafy greens vs dark background and white LED glare', () => {
     expect(isGreen(60, 180, 70)).toBe(true)
     expect(isGreen(20, 20, 25)).toBe(false)

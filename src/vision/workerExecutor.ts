@@ -15,51 +15,59 @@ export interface WorkerExecutor {
 }
 
 /** `learned`: the learned analysers to run, as weights files' text. A worker that restarts gets the latest. */
-export function createWorkerExecutor(script: URL, options?: WorkerOptions, learned: LearnedSpec[] = []): WorkerExecutor {
+export function createWorkerExecutor(script: URL, options?: WorkerOptions, learned: LearnedSpec[] = [], timeoutMs = 180_000): WorkerExecutor {
   let config = learned
-  let worker: Worker | null = null
-  let seq = 0
-  const pending = new Map<number, { resolve: (o: JobResult) => void, reject: (e: Error) => void }>()
+  let active: ReturnType<typeof start> | undefined
 
-  const failAll = (e: Error) => {
-    for (const p of pending.values()) p.reject(e)
-    pending.clear()
-    worker = null
-  }
-  const ensure = (): Worker => {
-    if (worker) return worker
-    const w = new Worker(script, { ...options, workerData: { learned: config } })
-    w.on('message', (m: { id: number, out?: JobResult, error?: string }) => {
-      const p = pending.get(m.id)
-      if (!p) return
-      pending.delete(m.id)
-      if (m.error !== undefined) p.reject(new Error(m.error))
-      else p.resolve(m.out ?? null)
+  function start() {
+    const worker = new Worker(script, { ...options, workerData: { learned: config } })
+    // Keep callbacks local to this thread. Its exit can arrive after a replacement starts.
+    const pending = new Map<number, (error?: Error, result?: JobResult) => void>()
+    let seq = 0
+    const retire = (error: Error) => {
+      if (active?.worker === worker) active = undefined
+      for (const finish of pending.values()) finish(error)
+    }
+    worker.on('message', (m: { id: number, out?: JobResult, error?: string }) => {
+      pending.get(m.id)?.(m.error === undefined ? undefined : new Error(m.error), m.out)
     })
-    // A crashed worker fails its in-flight jobs; the next job starts a fresh one.
-    w.on('error', failAll)
-    w.on('exit', code => failAll(new Error(`vision worker exited with code ${code}`)))
-    w.unref()
-    worker = w
-    return w
+    worker.on('error', retire)
+    worker.on('exit', code => retire(new Error(`vision worker exited with code ${code}`)))
+    worker.unref()
+
+    const run: Executor = (job: AnalysisJob) => new Promise<JobResult>((resolve, reject) => {
+      const id = ++seq
+      // Transfer a copy even when the camera supplied a Node Buffer.
+      const bytes = new Uint8Array(job.bytes)
+      worker.postMessage({ id, job: { ...job, bytes } }, [bytes.buffer])
+      const timer = setTimeout(() => {
+        retire(new Error(`vision worker timed out after ${timeoutMs} ms`))
+        void worker.terminate()
+      }, timeoutMs)
+      pending.set(id, (error, result) => {
+        clearTimeout(timer)
+        pending.delete(id)
+        if (error) reject(error)
+        else resolve(result ?? null)
+      })
+    })
+    return { worker, run, retire }
   }
 
   return {
-    run: (job: AnalysisJob) => new Promise<JobResult>((resolve, reject) => {
-      const id = ++seq
-      pending.set(id, { resolve, reject })
-      // Copy so the caller's buffer (also written to the sink) is not detached by the transfer.
-      const bytes = job.bytes.slice()
-      ensure().postMessage({ id, job: { ...job, bytes } }, [bytes.buffer as ArrayBuffer])
-    }),
-    configure(next: LearnedSpec[]) {
+    async run(job) {
+      active ??= start()
+      return active.run(job)
+    },
+    configure(next) {
       config = next
-      worker?.postMessage({ configure: next })
+      active?.worker.postMessage({ configure: next })
     },
     async close() {
-      const w = worker
-      worker = null
-      if (w) await w.terminate()
+      const current = active
+      if (!current) return
+      current.retire(new Error('vision worker closed'))
+      await current.worker.terminate()
     },
   }
 }

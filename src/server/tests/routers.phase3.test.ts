@@ -29,6 +29,56 @@ describe('phase 3 routers', () => {
     expect((await c.schedules.remove({ id: 'l' })).removed).toBe(true)
   })
 
+  it('does not attribute an existing manual run to the schedule that extends it', async () => {
+    const { c, core, hal, store } = caller()
+    await hal.setActuator('pump', { on: true, durationS: 45 })
+    store.schedules.upsert({ id: 'water', kind: 'pump', name: 'Noon', enabled: true, days: 127, spec: { minute: 720, durationS: 60 } })
+    await core.scheduler.tick()
+    expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'unconfirmed', startedAt: null })
+  })
+
+  it('keeps a schedule unconfirmed until its own run ends and retains the requested duration', async () => {
+    const { c, core, hal, store } = caller()
+    core.recorder.start()
+    try {
+      store.schedules.upsert({ id: 'water', kind: 'pump', name: 'Noon', enabled: true, days: 127, spec: { minute: 720, durationS: 60 } })
+      await core.scheduler.tick()
+      expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'running', durationS: 60 })
+      store.schedules.remove('water')
+      hal.tick(60)
+      expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'completed', durationS: 60 })
+      store.schedules.recordRun({ key: 'legacy', scheduleId: 'old', firedAt: new Date().toISOString(), result: 'fired' })
+      expect((await c.schedules.receipts()).pump[0]?.status).toBe('unconfirmed')
+    }
+    finally {
+      core.recorder.stop()
+    }
+  })
+
+  it('shows care, refused watering and light and pump readings in the feed', async () => {
+    const { store, c } = caller()
+    const ts = '2026-10-31T11:00:00.000Z'
+    store.tankActions.add({ ts, kind: 'feed', amount: 1, unit: 'tsp', product: 'MaxiGro', note: '', source: 'user' }, ts)
+    store.schedules.recordRun({ key: 'test', scheduleId: 'water', firedAt: ts, result: 'refused: low' })
+    store.actuatorEvents.add({ ts, actuator: 'light', level: 70 })
+    store.actuatorEvents.add({ ts, actuator: 'pump', level: 0 })
+    store.actuatorEvents.add({ ts: '2026-10-31T11:01:00.000Z', actuator: 'pump', level: null })
+    expect((await c.grow.activity()).map(e => e.detail)).toEqual(['Reading lost', 'feed · MaxiGro', 'refused: low', '70%', 'Off'])
+    expect((await c.schedules.receipts()).pump[0]?.status).toBe('refused')
+  })
+
+  it('filters the garden feed to one plant after a move', async () => {
+    const { c, store } = caller()
+    await c.grow.updatePod({ slot: 1, plant: 'Basil', status: 'seeded' })
+    await expect(c.grow.swapPods({ a: 1, b: 2, reviewed: 'old' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const reviewed = JSON.stringify((await c.grow.pods()).slice(0, 2).map(p => [p.updatedAt, p.plantId]))
+    await c.grow.swapPods({ a: 1, b: 2, reviewed })
+    store.alerts.raise('camera_missing', 'lower camera', new Date().toISOString())
+    expect(await c.grow.activity()).toHaveLength(3)
+    const plantId = store.pods.origin(2).plantId
+    expect((await c.grow.activity({ plantId })).map(e => e.title)).toEqual(['Basil · Pod 2', 'Basil · Pod 1'])
+  })
+
   it('grow cycle and pods round-trip', async () => {
     const { c } = caller()
     expect((await c.grow.current()).cycle).toBeNull()
@@ -65,6 +115,19 @@ describe('phase 3 routers', () => {
     expect(await c.camera.list({ camera: 'lower', limit: 10 })).toHaveLength(1)
     expect(await c.camera.get({ id: cap.id })).toEqual(cap)
     await expect(c.camera.get({ id: 'pruned' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('only confirms a restart with a new frame from the selected camera', async () => {
+    const { c, hal } = caller()
+    const calls: string[] = []
+    hal.restartCamera = async camera => void calls.push(camera)
+    await expect(c.camera.restart({ camera: 'upper' })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    const frame = new Uint8Array(4096)
+    frame.set([0xFF, 0xD8])
+    frame.set([0xFF, 0xD9], 4094)
+    hal.captureStill = async () => frame
+    expect(await c.camera.restart({ camera: 'lower' })).toMatchObject({ camera: 'lower' })
+    expect(calls).toEqual(['upper', 'lower'])
   })
 
   it('takes a pod-ID still on demand without adding a capture (#224)', async () => {

@@ -362,7 +362,56 @@ impl<R: CommandRunner> UvcCamera<R> {
     }
 }
 
+/// Resolve the video interface's immediate USB parent. Never walk up to a hub.
+fn usb_address(interface: &Path) -> Result<String, DeviceError> {
+    let read = |path: PathBuf| std::fs::read_to_string(path).map_err(|_| DeviceError::NotPresent);
+    if read(interface.join("bInterfaceClass"))?.trim() != "0e" {
+        return Err(DeviceError::NotPresent);
+    }
+    let device = interface.parent().ok_or(DeviceError::NotPresent)?;
+    let number = |key: &str| -> Result<u8, DeviceError> {
+        read(device.join(key))?
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or(DeviceError::NotPresent)
+    };
+    Ok(format!("{:03}/{:03}", number("busnum")?, number("devnum")?))
+}
+
+impl<R: CommandRunner> UvcCamera<R> {
+    fn reset_video_node(&mut self, sysfs: &Path) -> Result<(), DeviceError> {
+        let node = self.node()?.canonicalize().map_err(|_| DeviceError::NotPresent)?;
+        let name = node.file_name().ok_or(DeviceError::NotPresent)?;
+        let interface = sysfs
+            .join(name)
+            .join("device")
+            .canonicalize()
+            .map_err(|_| DeviceError::NotPresent)?;
+        let address = usb_address(&interface)?;
+        info!(camera = %self.name, %address, "requested camera reset");
+        let result = self.runner.run("usbreset", &[address], Duration::from_secs(10))?;
+        if !result.trim_end().to_ascii_lowercase().ends_with("ok") {
+            return Err(DeviceError::Other(result));
+        }
+        self.failing = false;
+        Ok(())
+    }
+}
+
 impl<R: CommandRunner> Camera for UvcCamera<R> {
+    fn restart(&mut self) -> Result<(), DeviceError> {
+        self.reset_video_node(Path::new("/sys/class/video4linux"))?;
+        for _ in 0..20 {
+            if self.node().is_ok() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Err(DeviceError::NotPresent)
+    }
+
     fn name(&self) -> &str {
         &self.name
     }
@@ -427,6 +476,56 @@ impl<R: CommandRunner> Camera for UvcCamera<R> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reset_only_targets_the_immediate_video_device() {
+        let root = std::env::temp_dir().join(format!("camera-reset-{}", std::process::id()));
+        let interface = root.join("camera/interface");
+        std::fs::create_dir_all(&interface).unwrap();
+        std::fs::write(root.join("busnum"), "1").unwrap();
+        std::fs::write(root.join("devnum"), "2").unwrap();
+        std::fs::write(interface.join("bInterfaceClass"), "0e\n").unwrap();
+        assert!(super::usb_address(&interface).is_err());
+        std::fs::write(root.join("camera/busnum"), "1").unwrap();
+        std::fs::write(root.join("camera/devnum"), "7").unwrap();
+        assert_eq!(super::usb_address(&interface).unwrap(), "001/007");
+        std::fs::write(interface.join("bInterfaceClass"), "09").unwrap();
+        assert!(super::usb_address(&interface).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reset_checks_the_tool_output_before_clearing_failure() {
+        struct Reset(bool);
+        impl CommandRunner for Reset {
+            fn run(
+                &mut self,
+                program: &str,
+                args: &[String],
+                timeout: Duration,
+            ) -> Result<String, DeviceError> {
+                assert_eq!(program, "usbreset");
+                assert_eq!(args, ["003/002"]);
+                assert_eq!(timeout, Duration::from_secs(10));
+                Ok(if self.0 { "can't open device" } else { "ok" }.into())
+            }
+        }
+        let dir = scratch("reset");
+        let node = dir.join("video7");
+        std::fs::create_dir_all(node.join("device")).unwrap();
+        std::fs::write(node.join("device/bInterfaceClass"), "0e").unwrap();
+        std::fs::write(node.join("busnum"), "3").unwrap();
+        std::fs::write(node.join("devnum"), "2").unwrap();
+        let mut cam = UvcCamera::new("upper", cfg(&node), Reset(true), &dir);
+        cam.failing = true;
+        assert!(cam.reset_video_node(&dir).is_err());
+        assert!(cam.failing);
+        cam.runner.0 = false;
+        cam.reset_video_node(&dir).unwrap();
+        assert!(!cam.failing);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(cam.restart().is_err());
+    }
+
     use super::*;
     use std::collections::VecDeque;
 

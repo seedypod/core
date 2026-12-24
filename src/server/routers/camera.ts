@@ -21,6 +21,21 @@ export const cameraRouter = router({
       if (!c) throw new TRPCError({ code: 'NOT_FOUND', message: `no capture ${input.id}` })
       return { ...c, url: `/api/captures/${c.id}.jpg` }
     }),
+  restart: publicProcedure
+    .meta({ openapi: { method: 'POST', path: '/camera/{camera}/restart', tags: ['camera'], summary: 'Restart one USB camera and verify with a fresh still' } })
+    .input(z.object({ camera: Cam }))
+    .output(CaptureOut)
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.hal.restartCamera) throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Camera restart unavailable' })
+      try {
+        await ctx.hal.restartCamera(input.camera)
+        const c = await ctx.captures.capture(input.camera)
+        return { ...c, url: `/api/captures/${c.id}.jpg` }
+      }
+      catch (e) {
+        throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: (e as Error).message })
+      }
+    }),
   capture: publicProcedure
     .meta({ openapi: { method: 'POST', path: '/camera/{camera}/capture', tags: ['camera'], summary: 'Take a still now' } })
     .input(z.object({ camera: Cam }))

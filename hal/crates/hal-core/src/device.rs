@@ -62,6 +62,9 @@ pub trait BinarySensor: Send {
 /// A still camera. `capture` returns a complete JPEG; callers serialise access
 /// (one reader per device — upstream garden-of-eden #117).
 pub trait Camera: Send {
+    fn restart(&mut self) -> Result<(), DeviceError> {
+        Err(DeviceError::Other("camera restart unavailable".into()))
+    }
     fn name(&self) -> &str;
     fn capture(&mut self) -> Result<Vec<u8>, DeviceError>;
     /// Frames the last `capture` refused as damaged, whether or not a retry then

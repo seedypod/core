@@ -109,7 +109,13 @@ export interface Schedule {
   updatedAt: string
 }
 
-export interface ScheduleRun { scheduleId: string, key: string, firedAt: string, result: string }
+export interface PumpAttempt {
+  startedAt: string | null
+  durationS: number
+  tries: number
+  end?: { endedAt: string, endedBy: 'stop' | 'deadline' | 'fault', fault: string | null }
+}
+export interface ScheduleRun { scheduleId: string, key: string, firedAt: string, result: string, attempt?: PumpAttempt | null }
 
 export interface AlertRow {
   id: number
@@ -164,6 +170,16 @@ export interface SavedSchedule {
 }
 
 export type PodStatus = 'empty' | 'seeded' | 'growing' | 'harvest' | 'attention'
+export interface PlantEvent {
+  id: number
+  plantId: string
+  slot: number
+  ts: string
+  plant: string
+  detail: string
+}
+export interface PlantOrigin { slot: number, plantId: string }
+
 export interface Pod {
   slot: number
   plant: string | null
@@ -421,7 +437,11 @@ export interface ExternalSource {
 /** One sample of the SD card's sectors-written counter; `bytes` were written since the previous sample. */
 export interface FlashSample { ts: string, sectors: number, bytes: number }
 
+interface DatasetFile { count: number, size: number, chunks: AsyncIterable<Uint8Array> }
+export interface DatasetFiles { analyses: DatasetFile, telemetry: DatasetFile, close(): Promise<void> }
+
 export interface Store {
+  stageDataset?(from: string, to: string, signal?: AbortSignal): Promise<DatasetFiles>
   settings: {
     get(): DeviceSettings
     update(patch: Partial<Omit<DeviceSettings, 'updatedAt'>>): DeviceSettings
@@ -434,10 +454,11 @@ export interface Store {
     /** Returns false if the key was already recorded (idempotent firing). */
     recordRun(run: ScheduleRun): boolean
     /** What came of a recorded run (`fired`, `refused: <why>`); a key never recorded is left alone. */
-    setRunResult(key: string, result: string): void
+    setRunResult(key: string, result: string, attempt?: PumpAttempt): void
     recentRuns(limit?: number): ScheduleRun[]
   }
   alerts: {
+    recent(limit: number): AlertRow[]
     list(opts?: { activeOnly?: boolean }): AlertRow[]
     /**
      * Raise (or refresh detail of) the active alert of this kind. A raise is always written.
@@ -462,9 +483,12 @@ export interface Store {
     history(): GrowCycle[]
   }
   pods: {
+    transaction<T>(work: () => T): T
     list(): Pod[]
+    origin(slot: number): PlantOrigin
+    history(plantId?: string): PlantEvent[]
     /** A changed status also moves `statusSince` to `ts`. */
-    update(slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string): Pod
+    update(slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string, origin?: PlantOrigin): Pod
   }
   /** The sprouting tray: `NURSERY_PODS` slots, seeded empty. */
   nursery: {
@@ -491,6 +515,8 @@ export interface Store {
     markUsed(id: string, ts: string): void
     remove(id: string): boolean
   }
+  /** Inclusive export window, including buffered telemetry and records whose photos were pruned. */
+  datasetCounts(from: string, to: string): { captures: number, imageBytes: number, analyses: number, labels: number, telemetry: number }
   captures: {
     add(c: Capture): void
     list(camera?: 'upper' | 'lower', limit?: number): Capture[]

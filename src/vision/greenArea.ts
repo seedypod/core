@@ -7,7 +7,8 @@
  */
 
 export interface Rgba { width: number, height: number, data: Uint8ClampedArray | Uint8Array }
-export interface Rect { x: number, y: number, w: number, h: number }
+/** Optional top-left of the cup within the plant box, relative to its size. */
+export interface Rect { x: number, y: number, w: number, h: number, cup?: { x: number, y: number } }
 
 /** Excess-green index threshold, a standard vegetation heuristic: 2G − R − B. */
 export function isGreen(r: number, g: number, b: number, threshold = 20): boolean {
@@ -114,7 +115,7 @@ export function coverByPod(mask: Uint8Array, width: number, height: number, pods
   const out: Record<number, number> = {}
   for (const { slot, rect } of slots) {
     const rooted = new Set<number>()
-    const core = bounds({ x: rect.x + rect.w / 3, y: rect.y + rect.h / 3, w: rect.w / 3, h: rect.h / 3 }, width, height)
+    const core = bounds({ x: rect.x + rect.w * (rect.cup?.x ?? 1 / 3), y: rect.y + rect.h * (rect.cup?.y ?? 1 / 3), w: rect.w / 3, h: rect.h / 3 }, width, height)
     for (let y = core.y0; y < core.y1; y++) {
       for (let x = core.x0; x < core.x1; x++) rooted.add(label[y * width + x] as number)
     }
