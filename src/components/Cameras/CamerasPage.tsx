@@ -69,18 +69,29 @@ function useCamera(camera: Cam) {
   return { camera, frames, capture, local }
 }
 
-/** Both timelapse cameras: the latest frame or why there isn't one, a scrubbable strip of past frames, and capture on demand. */
+/**
+ * The unit's timelapse cameras: the latest frame or why there isn't one, a scrubbable strip of past frames, and capture on demand.
+ * Both on a Home; only the ones hald reports on a unit set up with fewer, such as a Studio's one.
+ */
 export function CamerasPage() {
   const upper = useCamera('upper')
   const lower = useCamera('lower')
   const settings = trpc.settings.get.useQuery()
   const alerts = trpc.alerts.list.useQuery({ activeOnly: true })
+  const system = trpc.system.info.useQuery()
   const [now] = useState(() => Date.now())
   const interval = settings.data?.captureIntervalMin ?? 0
-  const recent = [...upper.frames, ...lower.frames].filter(f => now - Date.parse(f.ts) <= 2 * DAY).length
-  const busy = upper.capture.isPending || lower.capture.isPending
-  const captureBoth = () => {
-    upper.capture.mutateAsync({ camera: 'upper' }).catch(() => undefined).finally(() => lower.capture.mutate({ camera: 'lower' }))
+  // Both until hald has reported, as the capture loop, HomeKit and Home Assistant assume.
+  const has = system.data?.system?.caps.cameras
+  const cams = [upper, lower].filter(c => !has || has.includes(c.camera))
+  const recent = cams.flatMap(c => c.frames).filter(f => now - Date.parse(f.ts) <= 2 * DAY).length
+  const busy = cams.some(c => c.capture.isPending)
+  /** One after the other, carrying on past a failure. */
+  const captureAll = () => {
+    const [first, ...rest] = cams
+    if (!first) return
+    let run = first.capture.mutateAsync({ camera: first.camera }).catch(() => undefined)
+    for (const c of rest) run = run.finally(() => c.capture.mutate({ camera: c.camera }))
   }
 
   return (
@@ -92,11 +103,25 @@ export function CamerasPage() {
             {`${interval > 0 ? `Timelapse every ${interval} min` : 'Timelapse off'} · ${recent} frame${recent === 1 ? '' : 's'} in the last 2 days`}
           </p>
         </div>
-        <Button variant="primary" icon={Aperture} disabled={busy} onClick={captureBoth}>{busy ? 'Capturing…' : 'Capture both'}</Button>
+        <Button variant="primary" icon={Aperture} disabled={busy || cams.length === 0} onClick={captureAll}>{busy ? 'Capturing…' : cams.length === 2 ? 'Capture both' : 'Capture'}</Button>
       </div>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-5">
-        {[upper, lower].map(c => (
+      {cams.length === 0 && (
+        <div className="flex flex-col items-center gap-2.5 rounded-[14px] border border-line bg-surface p-6 text-center text-[13px] text-fg-2" data-testid="no-cameras">
+          <CameraOff size={16} />
+          <div className="font-medium text-fg">No cameras on this unit</div>
+          <p className="max-w-[420px] leading-normal">
+            hald reports none. To add one, list it under
+            {' '}
+            <code className="font-mono text-[12px]">[[camera]]</code>
+            {' '}
+            in hal.toml, then restart hald and core.
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-5 empty:hidden">
+        {cams.map(c => (
           <CameraCard
             key={c.camera}
             camera={c.camera}
@@ -131,6 +156,8 @@ function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
   const player = useTimelapse(stills)
   const idx = player.index
   const [zoom, setZoom] = useState(false)
+  // A still taller than it is wide, from a camera hal.toml turns (`rotate`), is shown whole. The frame would crop nearly half of it.
+  const [upright, setUpright] = useState(false)
   const i = idx ?? Math.max(0, frames.length - 1)
   const frame = frames[i]
   const latest = frames.at(-1)
@@ -151,7 +178,7 @@ function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
               </div>
             )
           : frame
-            ? <img src={player.src({ id: frame.id, src: srcOf(frame) })} alt={`${camera} camera at ${frame.ts}`} className="size-full object-cover" />
+            ? <img src={player.src({ id: frame.id, src: srcOf(frame) })} alt={`${camera} camera at ${frame.ts}`} className={cn('size-full', upright ? 'object-contain' : 'object-cover')} onLoad={e => setUpright(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)} />
             : <span className="font-mono text-xs text-pod-empty">No frames yet</span>}
         <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-md bg-app/80 px-2 py-1 text-[11px] text-fg">
           <span className={cn('size-1.5 rounded-full', failure ? 'bg-pod-attention' : 'bg-pod-ok')} />
@@ -218,7 +245,7 @@ function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
 
       {zoom && frame && (
         <Modal open onClose={() => setZoom(false)} title={`${cam.name} camera · ${fmtStamp(frame.ts)}`} width={960}>
-          <img src={player.src({ id: frame.id, src: srcOf(frame) })} alt={`${camera} camera at ${frame.ts}`} className="w-full rounded-ctl" />
+          <img src={player.src({ id: frame.id, src: srcOf(frame) })} alt={`${camera} camera at ${frame.ts}`} className={cn('rounded-ctl', upright ? 'mx-auto max-h-[80vh]' : 'w-full')} />
         </Modal>
       )}
     </div>

@@ -43,6 +43,8 @@ vi.mock('@/src/utils/trpc', async () => {
       },
       settings: { get: { useQuery: () => ({ data: data.get('settings') }) } },
       alerts: { list: { useQuery: () => ({ data: data.get('alerts') }) } },
+      // Unset in most tests: hald hasn't reported, so the page shows both cameras.
+      system: { info: { useQuery: () => ({ data: data.get('system') }) } },
     },
   }
 })
@@ -113,6 +115,82 @@ describe('CamerasPage', () => {
     const upper = within(screen.getByTestId('camera-upper'))
     expect(upper.getByText('Last capture failed: upper camera returned no usable image. Check the ribbon cable, then capture again.')).toBeTruthy()
     expect(upper.getByText('Retry')).toBeTruthy()
+  })
+
+  it('shows both cameras when hald reports both, exactly as before it has reported', async () => {
+    data.set('system', { system: { caps: { cameras: ['upper', 'lower'] } } })
+    data.set('alerts', [])
+    render(<CamerasPage />)
+    expect(screen.getByTestId('camera-upper')).toBeTruthy()
+    expect(screen.getByTestId('camera-lower')).toBeTruthy()
+    expect(screen.getByText('Timelapse every 60 min · 3 frames in the last 2 days')).toBeTruthy()
+    fireEvent.click(screen.getByText('Capture both'))
+    await vi.waitFor(() => expect(capture.calls).toEqual([{ camera: 'upper' }, { camera: 'lower' }]))
+  })
+
+  it('shows only the camera a one-camera unit has, and captures only that one', async () => {
+    data.set('system', { system: { caps: { cameras: ['upper'] } } })
+    data.set('alerts', [])
+    render(<CamerasPage />)
+    expect(screen.getByTestId('camera-upper')).toBeTruthy()
+    expect(screen.queryByTestId('camera-lower')).toBeNull()
+    // The missing camera's old frames aren't counted either.
+    expect(screen.getByText('Timelapse every 60 min · 2 frames in the last 2 days')).toBeTruthy()
+    expect(screen.queryByText('Capture both')).toBeNull()
+    fireEvent.click(screen.getByText('Capture'))
+    await vi.waitFor(() => expect(capture.calls).toEqual([{ camera: 'upper' }]))
+  })
+
+  it('says so when the unit has no cameras, and only then', () => {
+    data.set('alerts', [])
+    render(<CamerasPage />)
+    // hald hasn't reported: both cameras, and nothing about there being none.
+    expect(screen.queryByTestId('no-cameras')).toBeNull()
+    cleanup()
+    data.set('system', { system: { caps: { cameras: ['upper'] } } })
+    render(<CamerasPage />)
+    expect(screen.queryByTestId('no-cameras')).toBeNull()
+    cleanup()
+    data.set('system', { system: { caps: { cameras: [] } } })
+    render(<CamerasPage />)
+    const none = within(screen.getByTestId('no-cameras'))
+    expect(none.getByText('No cameras on this unit')).toBeTruthy()
+    expect(none.getByText(/list it under/)).toBeTruthy()
+    expect(screen.queryByTestId('camera-upper')).toBeNull()
+    expect(screen.queryByTestId('camera-lower')).toBeNull()
+    // Nothing to capture, and old frames aren't counted.
+    expect(screen.getByText('Capture').closest('button')?.disabled).toBe(true)
+    expect(screen.getByText('Timelapse every 60 min · 0 frames in the last 2 days')).toBeTruthy()
+    fireEvent.click(screen.getByText('Capture'))
+    expect(capture.calls).toEqual([])
+  })
+
+  it('shows a still taller than it is wide whole, and fills the frame with any other as before', () => {
+    data.set('alerts', [])
+    render(<CamerasPage />)
+    const upper = within(screen.getByTestId('camera-upper'))
+    const still = upper.getByAltText<HTMLImageElement>('upper camera at 2026-11-01T10:00:00Z')
+    const loads = (width: number, height: number) => {
+      Object.defineProperty(still, 'naturalWidth', { value: width, configurable: true })
+      Object.defineProperty(still, 'naturalHeight', { value: height, configurable: true })
+      fireEvent.load(still)
+    }
+    // Before it has loaded, and for the stock 4:3 still, nothing changes.
+    expect(still.className).toContain('object-cover')
+    loads(1280, 960)
+    expect(still.className).toContain('object-cover')
+    expect(still.className).not.toContain('object-contain')
+    // `rotate = 90` gives 960x1280: cropping that to the 4:3 frame would lose nearly half of it.
+    loads(960, 1280)
+    expect(still.className).toContain('object-contain')
+    expect(still.className).not.toContain('object-cover')
+    // Enlarged, it fits the window's height instead of its width.
+    fireEvent.click(upper.getByLabelText('Enlarge'))
+    const large = screen.getAllByAltText<HTMLImageElement>('upper camera at 2026-11-01T10:00:00Z').find(i => i !== still)
+    expect(large?.className).toContain('max-h-[80vh]')
+    expect(large?.className).not.toContain('w-full')
+    // The lower camera, which never loaded an upright still, is left alone.
+    expect(within(screen.getByTestId('camera-lower')).getByAltText('lower camera at 2026-11-01T07:00:00Z').className).toContain('object-cover')
   })
 
   it('plays a camera\'s timelapse at the chosen speed', async () => {
