@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-24T03:19:34.270Z",
+  "generatedAt": "2026-12-24T03:25:04.896Z",
   "base": "https://seedypod.github.io",
   "pages": [
     {
@@ -2007,6 +2007,10 @@
         {
           "title": "Examples",
           "anchor": "examples"
+        },
+        {
+          "title": "Garden activity and watering reports",
+          "anchor": "garden-activity-and-watering-reports"
         },
         {
           "title": "Endpoints",
