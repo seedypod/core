@@ -43,6 +43,10 @@ const { state, calls, invalidate } = vi.hoisted(() => ({
     lastLayout: undefined as unknown,
     /** The options the layout query was last given. */
     layoutOptions: undefined as undefined | { enabled?: boolean },
+    /** What `unit.get` answers; unset, the unit hasn't answered. */
+    unit: undefined as unknown,
+    /** The unit's first answer is still on its way. */
+    unitLoading: false,
   },
   calls: { catalog: vi.fn(), layout: vi.fn(), save: vi.fn(), apply: vi.fn(), remove: vi.fn(), addPlant: vi.fn(), updatePlant: vi.fn(), removePlant: vi.fn(), swapPods: vi.fn(), updatePod: vi.fn() },
   invalidate: vi.fn(),
@@ -69,14 +73,18 @@ vi.mock('@/src/utils/trpc', async () => {
   return {
     trpc: {
       useUtils: () => ({ planner: { invalidate, plans: { invalidate } }, grow: { invalidate, pods: { cancel: async () => undefined, getData: () => undefined, setData: () => undefined } }, vision: { seenEmpty: { invalidate } } }),
+      // Unset in most tests: the unit hasn't answered, so the page opens on a Home.
+      unit: { get: { useQuery: () => ({ data: state.unit, isLoading: state.unitLoading }) } },
       planner: {
-        zones: { useQuery: ({ model }: { model: Model }) => ({ data: state.loading ? undefined : { ...MODELS[model], slots: slots(model), counts: zoneCounts(model) } }) },
+        zones: { useQuery: ({ model }: { model: Model }, o?: { enabled?: boolean }) => ({ data: state.loading || o?.enabled === false ? undefined : { ...MODELS[model], slots: slots(model), counts: zoneCounts(model) } }) },
         catalog: { useQuery: (i: { q?: string, category?: string }) => {
           calls.catalog(i)
           if (state.catalogPending) return { data: undefined }
           return { data: { plants: [...searchPlants(i as Parameters<typeof searchPlants>[0]).slice(0, 12), ...state.custom] } }
         } },
         layout: { useQuery: (i: { model: Model, plants: { plantId: string, count: number }[], overrides?: PlanOverrides, suggestMoves?: boolean }, o?: { enabled?: boolean }) => {
+          // Held back for the unit's first answer, the query asks nothing.
+          if (state.unitLoading && o?.enabled === false) return { data: undefined }
           calls.layout(i)
           state.layoutOptions = o
           if (state.layoutPending || state.loading) return { data: undefined }
@@ -141,6 +149,8 @@ beforeEach(() => {
   state.custom = []
   state.layoutPending = false
   state.loading = false
+  state.unit = undefined
+  state.unitLoading = false
   state.podsPending = false
   state.seen = []
   state.updateFails = null
@@ -218,6 +228,33 @@ describe('PlanPage', () => {
     fireEvent.click(cell(8))
     expect(marked()).toEqual([4, 8])
     expect(within(screen.getByRole('complementary', { name: 'Pod 8' })).getByText('Suggested: Swap Jalapeño in pod 4 with Butterhead in pod 8 — Butterhead gets its ideal medium light.')).toBeTruthy()
+  })
+
+  it('opens on the Gardyn the unit is set up as, and still switches to the other', () => {
+    state.unit = { layout: { pods: 16, columns: 2, cameras: [{ name: 'upper', pods: [1, 16] }] }, model: { selected: 'studio_2', suggested: 'studio_2', suggestedWhy: '' } }
+    render(<PlanPage />)
+    expect(screen.getByRole('tab', { name: 'Studio · 16' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText(/0 planned · 16 empty/)).toBeTruthy()
+    expect(screen.getByText('High 5')).toBeTruthy()
+    expect(calls.layout).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'studio' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Home · 30' }))
+    expect(screen.getByText(/0 planned · 30 empty/)).toBeTruthy()
+    expect(screen.getByText('High 12')).toBeTruthy()
+  })
+
+  it('waits for the unit\'s answer before laying out a tower, so a Studio isn\'t drawn as a Home first', () => {
+    state.unitLoading = true
+    const { unmount } = render(<PlanPage />)
+    expect(screen.queryByRole('tab', { name: 'Home · 30' })).toBeNull()
+    expect(screen.queryByText('High 12')).toBeNull()
+    expect(calls.layout).not.toHaveBeenCalled()
+    unmount()
+    state.unitLoading = false
+    state.unit = { layout: { pods: 16, columns: 2, cameras: [{ name: 'upper', pods: [1, 16] }] }, model: { selected: 'studio_2', suggested: 'studio_2', suggestedWhy: '' } }
+    render(<PlanPage />)
+    expect(screen.getByRole('tab', { name: 'Studio · 16' }).getAttribute('aria-selected')).toBe('true')
+    expect(calls.layout).toHaveBeenCalledWith(expect.objectContaining({ model: 'studio' }))
+    expect(calls.layout).not.toHaveBeenCalledWith(expect.objectContaining({ model: 'home' }))
   })
 
   it('switches to the Studio grid', () => {

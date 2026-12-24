@@ -14,6 +14,7 @@
  */
 import { localTime } from '../scheduler/time'
 import type { PodCodePair, PodCodeRead, Store } from '../store/types'
+import { storeViews } from '../unit/layout'
 import { nextBoxes } from './boxSuggestions'
 import type { Rect } from './greenArea'
 import { CAMERAS, podRegions, type Camera, type PodRegions } from './regions'
@@ -111,7 +112,7 @@ export class PodCodeService {
     const reader = this.o.reader
     if (!reader) throw new Error('podvision isn\'t installed, so dot codes can\'t be read')
     const { still, bytes } = await this.o.captures.capturePodId(camera)
-    const out = await reader(bytes, podRegions(camera, this.o.store.settings.get().podRegions))
+    const out = await reader(bytes, podRegions(camera, this.o.store.settings.get().podRegions, storeViews(this.o.store)))
     if (out.damaged) throw new Error(`the ${camera} pod-ID still was damaged`)
     if (out.brightness < DARK_STILL) throw new Error(`the ${camera} pod-ID still was too dark to read`)
     const reads: PodCodeRead[] = out.pods.map(p => ({ slot: p.slot, camera, code: p.code, confidence: p.confidence, ts: still.ts }))
@@ -120,11 +121,16 @@ export class PodCodeService {
     return { camera, ts: still.ts, read: reads.filter(r => r.code).length, error: null }
   }
 
-  /** Both cameras, one after the other; a failure on one leaves the other's reads. Concurrent calls share one run. */
+  /**
+   * Every camera that has pods to see, one after the other (both on a Home, a Studio's one);
+   * a failure on one leaves the other's reads. Concurrent calls share one run.
+   */
   readAll(): Promise<ReadResult[]> {
     this.running ??= (async () => {
       const out: ReadResult[] = []
+      const views = storeViews(this.o.store)
       for (const camera of CAMERAS) {
+        if (!views.pods[camera]) continue
         try {
           out.push(await this.readCamera(camera))
         }
