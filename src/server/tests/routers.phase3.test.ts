@@ -47,6 +47,16 @@ describe('phase 3 routers', () => {
     }
   })
 
+  it('filters the garden feed to one plant after a move', async () => {
+    const { c, store } = caller()
+    await c.grow.updatePod({ slot: 1, plant: 'Basil', status: 'seeded' })
+    await c.grow.swapPods({ a: 1, b: 2 })
+    store.alerts.raise('camera_missing', 'lower camera', new Date().toISOString())
+    expect(await c.grow.activity()).toHaveLength(3)
+    const plantId = store.pods.origin(2).plantId
+    expect((await c.grow.activity({ plantId })).map(e => e.title)).toEqual(['Basil · Pod 2', 'Basil · Pod 1'])
+  })
+
   it('grow cycle and pods round-trip', async () => {
     const { c } = caller()
     expect((await c.grow.current()).cycle).toBeNull()

@@ -26,6 +26,7 @@ export function StatusPage() {
       <AlertCard />
       <TodayTimeline />
       <RunHistory />
+      <GardenActivity />
       <StatusCards />
     </div>
   )
@@ -53,6 +54,39 @@ export function useLiveReadings(paused: boolean): { hz: number | null, ageS: num
   const hz = first !== undefined && last !== undefined && last > first ? (recent.length - 1) / ((last - first) / 1000) : null
   const ageS = live.newest === null ? null : Math.max(0, (now - live.newest) / 1000)
   return { hz, ageS }
+}
+
+function GardenActivity() {
+  const [plantId, select] = useState<string>()
+  const activity = trpc.grow.activity.useQuery(plantId ? { plantId } : undefined, { refetchInterval: 60_000 })
+  const rows = activity.data ?? []
+  return (
+    <section className="rounded-[14px] border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">{plantId ? 'Plant history' : 'Garden activity'}</h2>
+        {plantId && <button type="button" className="text-sm text-link" onClick={() => select(undefined)}>All activity</button>}
+      </div>
+      {activity.error && <p role="alert">{activity.error.message}</p>}
+      {!rows.length && activity.data && <p className="text-sm text-fg-2">No activity recorded yet.</p>}
+      <ol className="mt-2 max-h-80 divide-y divide-line overflow-auto text-sm">
+        {rows.map(({ title, ts, detail, plantId: id }, i) => (
+          <li key={`${ts}-${i}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+            <time className="text-xs text-fg-3" dateTime={ts}>{new Date(ts).toLocaleString()}</time>
+            {id && !plantId
+              ? (
+                  <button type="button" className="text-link hover:underline" onClick={() => select(id)}>
+                    {title}
+                    {' '}
+                    →
+                  </button>
+                )
+              : <span>{title}</span>}
+            <span className="min-w-0 break-words text-fg-2">{detail}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
 }
 
 function RunHistory() {

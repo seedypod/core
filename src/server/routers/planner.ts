@@ -276,6 +276,8 @@ export const plannerRouter = router({
           if (pod) moving.set(id, [...moving.get(id) ?? [], pod])
         }
       }
+      const relocated = new Set<number>()
+      const origins = new Map(before.filter(p => replant && p.status !== 'empty').map(p => [p.slot, ctx.store.pods.origin(p.slot)]))
       const used = new Set<number>()
       for (const a of podSchedule(plan.layout, plan.sowing)) {
         if (a.slot > podCount) continue
@@ -283,7 +285,8 @@ export const plannerRouter = router({
         const from = moving.get(a.plantId)?.shift()
         const sowOn = a.wave?.sowOn ?? today
         if (from) {
-          ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: from.plantedAt, status: from.status, notes: `${a.reason}${from.slot === a.slot ? '' : ` (moved from pod ${from.slot})`}` }, now.toISOString())
+          relocated.add(from.slot)
+          ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: from.plantedAt, status: from.status, lastHarvestAt: from.lastHarvestAt, notes: `${a.reason}${from.slot === a.slot ? '' : ` (moved from pod ${from.slot})`}` }, now.toISOString(), origins.get(from.slot))
           seeded.push(a.slot)
         }
         else if (sowOn <= today) {
@@ -298,7 +301,7 @@ export const plannerRouter = router({
       // What a replant doesn't place is empty now: it was moved, or isn't in the plan.
       if (replant) {
         for (const p of before) {
-          if (!used.has(p.slot) && p.status !== 'empty') ctx.store.pods.update(p.slot, { plant: null, plantedAt: null, status: 'empty', notes: '' }, now.toISOString())
+          if (!used.has(p.slot) && p.status !== 'empty') ctx.store.pods.update(p.slot, { plant: null, plantedAt: null, status: 'empty', notes: '' }, now.toISOString(), relocated.has(p.slot) ? origins.get(p.slot) : undefined)
         }
       }
       ctx.store.plans.markApplied(plan.id, now.toISOString())

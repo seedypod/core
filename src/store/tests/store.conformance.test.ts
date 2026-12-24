@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEventBus } from '../../lib/eventBus'
+import { swapPodRecords } from '../../vision/podOrder'
 import { Recorder } from '../../telemetry/recorder'
 import { MemoryStore } from '../memory'
 import { defaultMigrationsFolder, MAX_HELD_TELEMETRY, SqliteStore } from '../sqlite'
@@ -75,6 +76,20 @@ for (const [name, make] of impls) {
       const attempt = { startedAt: 't2', durationS: 60, tries: 2, end: { endedAt: 't3', endedBy: 'fault' as const, fault: 'dry' } }
       store.schedules.setRunResult('k', 'fired', attempt)
       expect(store.schedules.recentRuns()[0]).toMatchObject({ firedAt: 't', attempt })
+    })
+
+    it('separates identical plants through swaps, cuts and replanting', () => {
+      store = make()
+      for (const slot of [1, 2]) store.pods.update(slot, { plant: 'Basil', status: 'growing' }, 'a')
+      const first = store.pods.origin(1).plantId
+      const other = store.pods.origin(2).plantId
+      swapPodRecords(store, 1, 2, 'b')
+      store.pods.update(2, { lastHarvestAt: 'c' }, 'c')
+      store.pods.update(2, { status: 'empty', plant: null }, 'd')
+      store.pods.update(2, { status: 'seeded', plant: 'Basil' }, 'e')
+      expect(store.pods.origin(2).plantId).not.toBe(first)
+      expect(store.pods.origin(1).plantId).toBe(other)
+      expect(store.pods.history(first).map(e => e.detail)).toEqual(['Removed', 'Harvested', 'Moved from pod 1', 'Added · growing'])
     })
 
     it('alerts raise once per kind, clear, acknowledge, dismiss', () => {

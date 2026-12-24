@@ -144,6 +144,30 @@ export const growRouter = router({
       ctx.events.emit({ kind: 'mutation', path: 'grow' })
       return c
     }),
+  activity: publicProcedure
+    .meta({ openapi: { method: 'GET', path: '/grow/activity', tags: ['grow'], summary: 'Recent garden activity or one plant through its moves' } })
+    .input(z.object({ plantId: z.string().min(1).optional() }).optional())
+    .output(z.array(z.object({ ts: z.string(), title: z.string(), detail: z.string(), plantId: z.string().nullable() })))
+    .query(({ ctx, input }) => {
+      const { store } = ctx
+      const plants = store.pods.history(input?.plantId).map(e => ({
+        ts: e.ts, title: `${e.plant} · Pod ${e.slot}`, detail: e.detail, plantId: e.plantId,
+      }))
+      if (input?.plantId) return plants
+      const now = ctx.now?.() ?? new Date()
+      const from = new Date(now.getTime() - 7 * 86400_000).toISOString()
+      const until = new Date(now.getTime() + 1).toISOString()
+      const event = (ts: string, title: string, detail: string) => ({ ts, title, detail, plantId: null })
+      return [
+        ...plants,
+        ...store.tankActions.list({ limit: 30 }).map(a => event(a.ts, 'Tank', [a.kind, a.product, a.note].filter(Boolean).join(' · '))),
+        ...store.alerts.recent(30).map(a => event(a.raisedAt, a.kind.replaceAll('_', ' '), a.detail)),
+        ...store.schedules.recentRuns(20).map(r => event(r.firedAt, 'Scheduled watering', r.attempt?.end?.endedBy ?? r.result)),
+        ...(['light', 'pump'] as const).flatMap(id => store.actuatorEvents.range(id, from, until, 20)
+          .filter(e => e.ts >= from && e.ts < until)
+          .map(e => event(e.ts, id === 'light' ? 'Light' : 'Pump', e.level === null ? 'Reading lost' : e.level ? `${e.level}%` : 'Off'))),
+      ].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 100)
+    }),
   history: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/grow/history', tags: ['grow'] } })
     .output(z.array(Cycle))

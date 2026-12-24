@@ -170,6 +170,16 @@ export interface SavedSchedule {
 }
 
 export type PodStatus = 'empty' | 'seeded' | 'growing' | 'harvest' | 'attention'
+export interface PlantEvent {
+  id: number
+  plantId: string
+  slot: number
+  ts: string
+  plant: string
+  detail: string
+}
+export interface PlantOrigin { slot: number, plantId: string }
+
 export interface Pod {
   slot: number
   plant: string | null
@@ -448,6 +458,7 @@ export interface Store {
     recentRuns(limit?: number): ScheduleRun[]
   }
   alerts: {
+    recent(limit: number): AlertRow[]
     list(opts?: { activeOnly?: boolean }): AlertRow[]
     /**
      * Raise (or refresh detail of) the active alert of this kind. A raise is always written.
@@ -473,8 +484,10 @@ export interface Store {
   }
   pods: {
     list(): Pod[]
+    origin(slot: number): PlantOrigin
+    history(plantId?: string): PlantEvent[]
     /** A changed status also moves `statusSince` to `ts`. */
-    update(slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string): Pod
+    update(slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string, origin?: PlantOrigin): Pod
   }
   /** The sprouting tray: `NURSERY_PODS` slots, seeded empty. */
   nursery: {

@@ -10,7 +10,8 @@ import { SensorId } from '../hardware/contract'
 import type { AutomationRule } from '../autopilot/types'
 import * as t from '../db/schema'
 import { downsample, pointKey, windowed } from './memory'
-import type { ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, RecordedActuator, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
+import { plantChange } from './plantChange'
+import type { PlantEvent, PlantOrigin, ActuatorEvent, AlertRow, Automation, AutomationRun, AnalysisPoint, AnalysisRow, AnalyzerStats, BackupRecord, Capture, CustomPlant, DeviceSettings, ExternalSource, FlashSample, GrowCycle, GrowProtocolState, GrowStage, LightSpec, NurseryPod, PlanRow, PlantProfile, Pod, PodBoxRead, PodCodePair, PodCodeRead, PodLabel, PodLabelCursor, PodLabelInput, PodLabelSource, PodLabelValue, PumpSpec, RecordedActuator, SavedCycle, SavedSchedule, Schedule, ScheduleRun, Store, SuggestionDismissal, TankAction, TankActionKind, TelemetryPoint } from './types'
 import { DEFAULT_SETTINGS, LAST_POST_WRITE_MS, NURSERY_PODS, POD_LABELS, profileKey } from './types'
 
 export interface SqliteStoreOptions {
@@ -124,6 +125,8 @@ export class SqliteStore implements Store {
   }
 
   alerts = {
+    recent: (limit: number) => this.db.select().from(t.alerts).orderBy(desc(t.alerts.id)).limit(limit).all()
+      .map(r => ({ ...r, detail: this.liveDetail.get(r.id) ?? r.detail })),
     list: (opts?: { activeOnly?: boolean }): AlertRow[] => {
       const q = this.db.select().from(t.alerts)
       const rows = opts?.activeOnly ? q.where(eq(t.alerts.active, true)).all() : q.all()
@@ -192,15 +195,24 @@ export class SqliteStore implements Store {
   }
 
   pods = {
+    origin: (slot: number): PlantOrigin => {
+      const row = this.db.select({ plantId: t.plantEvents.plantId }).from(t.plantEvents)
+        .where(eq(t.plantEvents.slot, slot)).orderBy(desc(t.plantEvents.id)).limit(1).get()
+      return { slot, plantId: row?.plantId ?? `initial-${slot}` }
+    },
+    history: (plantId?: string): PlantEvent[] => this.db.select().from(t.plantEvents)
+      .where(plantId ? eq(t.plantEvents.plantId, plantId) : undefined).orderBy(desc(t.plantEvents.id)).limit(100).all(),
     list: (): Pod[] => this.db.select().from(t.pods).orderBy(asc(t.pods.slot)).all(),
-    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string): Pod => {
+    update: (slot: number, patch: Partial<Omit<Pod, 'slot' | 'updatedAt' | 'statusSince'>>, ts: string, origin?: PlantOrigin): Pod => this.sqlite.transaction(() => {
       const prev = this.db.select().from(t.pods).where(eq(t.pods.slot, slot)).get()
       if (!prev) throw new Error(`no pod ${slot}`)
       const moved = patch.status !== undefined && patch.status !== prev.status
       const r = this.db.update(t.pods).set({ ...patch, updatedAt: ts, ...(moved ? { statusSince: ts } : {}) }).where(eq(t.pods.slot, slot)).returning().get()
       if (!r) throw new Error(`no pod ${slot}`)
+      const event = plantChange(prev, r, this.pods.origin(slot), origin)
+      if (event) this.db.insert(t.plantEvents).values(event).run()
       return r
-    },
+    })(),
   }
 
   nursery = {

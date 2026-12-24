@@ -130,6 +130,15 @@ export const growCycles = sqliteTable('grow_cycles', {
   stageStarts: text().notNull().default('{}'),
 })
 
+export const plantEvents = sqliteTable('plant_events', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  plantId: text().notNull(),
+  slot: integer().notNull(),
+  ts: text().notNull(),
+  plant: text().notNull(),
+  detail: text().notNull(),
+}, t => [index('plant_events_slot').on(t.slot, t.id), index('plant_events_plant').on(t.plantId, t.id)])
+
 export const pods = sqliteTable('pods', {
   slot: integer().primaryKey(),
   plant: text(),
