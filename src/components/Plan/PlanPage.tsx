@@ -512,6 +512,8 @@ export function PlanPage() {
       <SectionLabel>Saved plans</SectionLabel>
       <SavedPlans
         plans={plans.data ?? []}
+        ready={!!pods.data && !!everything.data && !swapPods.isPending}
+        pods={pods.data ?? []}
         catalog={everything.data?.plants ?? []}
         editing={opened?.id ?? null}
         onOpen={(p) => {

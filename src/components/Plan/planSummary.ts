@@ -3,6 +3,7 @@
  * full it makes the tower, what didn't fit, when it was saved, and what
  * applying it would do. Pure, for the card and its tests.
  */
+import { matchPlantName } from '@/src/plants/catalog'
 import { MODELS } from '@/src/plants/zones'
 
 export interface SavedPlan {
@@ -10,7 +11,7 @@ export interface SavedPlan {
   name: string
   model: keyof typeof MODELS
   request: { plantId: string, count: number }[]
-  layout: { assignments: { slot: number, plantId: string, plantName: string }[], unplaced: { plantId: string, plantName: string }[] }
+  layout: { overrides?: { replant?: boolean }, assignments: { slot: number, plantId: string, plantName: string }[], unplaced: { plantId: string, plantName: string }[] }
   sowing?: { plantId: string, sowOn: string }[]
   createdAt?: string
   updatedAt?: string
@@ -95,4 +96,26 @@ export function applyPreview(plan: SavedPlan, today: string): { now: number, lat
     else later.push(sowOn)
   }
   return { now, later: later.length, nextSow: later.sort()[0] ?? null }
+}
+
+export interface CurrentPod { slot: number, plant: string | null, status: string }
+
+/** Replants consume each variety in slot order, just like planner.applyPlan. */
+export function physicalChanges(plan: SavedPlan, pods: CurrentPod[], catalog: { id: string, name: string }[]) {
+  if (plan.model === 'nursery') return []
+  const assignments = plan.layout.assignments.filter(a => a.slot <= pods.length)
+  const replant = plan.layout.overrides?.replant
+  return [...pods].sort((a, b) => a.slot - b.slot).flatMap(({ slot, plant, status }) => {
+    if (status === 'empty') return []
+    const name = plant || 'Unnamed plant'
+    if (!replant) {
+      const next = assignments.find(a => a.slot === slot)
+      return next ? [`Pod ${slot} · ${name} → ${next.plantName} (replace record)`] : []
+    }
+    const id = plant && (catalog.find(p => p.id === plant) ?? matchPlantName(catalog, plant))?.id
+    const index = assignments.findIndex(a => a.plantId === id)
+    if (index < 0) return [`Pod ${slot} · Remove ${name}`]
+    const to = assignments.splice(index, 1)[0]?.slot
+    return to === slot ? [] : [`${name} · Pod ${slot} → ${to}`]
+  })
 }

@@ -53,6 +53,19 @@ describe('SavedPlans', () => {
     expect(screen.getByText('editing')).toBeTruthy()
   })
 
+  it('reviews moves and removals before applying a replant', () => {
+    const p = props()
+    const plan = { ...order, layout: { ...order.layout, overrides: { replant: true } } }
+    const pods = Array.from({ length: 30 }, (_, i) => ({ slot: i + 1, plant: i < 2 ? 'Basil' : null, status: i < 2 ? 'growing' : 'empty' }))
+    render(<SavedPlans {...p} plans={[plan]} pods={pods} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to tower' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('Basil · Pod 1 → 25')).toBeTruthy()
+    expect(dialog.getByText('Pod 2 · Remove Basil')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(p.onApply).not.toHaveBeenCalled()
+  })
+
   it('says what applying does before it applies', () => {
     const p = props()
     render(<SavedPlans {...p} />)

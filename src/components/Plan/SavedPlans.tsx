@@ -4,7 +4,7 @@ import { PlantThumb } from '@/src/components/Grow/PlantThumb'
 import { PLANNED_FORM } from '@/src/components/Grow/towerLayout'
 import { Badge, Button, Card, GhostIcon } from '@/src/components/ds/core'
 import { Modal } from '@/src/components/ds/feedback'
-import { applyPreview, planChips, planMeta, plantNames, shortDate, type PlanChip, type SavedPlan } from './planSummary'
+import { applyPreview, physicalChanges, type CurrentPod, planChips, planMeta, plantNames, shortDate, type PlanChip, type SavedPlan } from './planSummary'
 
 /** How long a deleted plan can be brought back before it is removed for good. */
 export const UNDO_MS = 6000
@@ -78,8 +78,10 @@ function PlanCard({ plan, names, editing, onOpen, onApply, onDelete }: { plan: S
  * first, saying what applying writes; Delete hides the card at once with an
  * Undo, and removes the plan once that lapses (or the page closes).
  */
-export function SavedPlans<P extends SavedPlan>({ plans, catalog, editing, onOpen, onApply, onRemove, now = () => new Date() }: {
+export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], ready = true, editing, onOpen, onApply, onRemove, now = () => new Date() }: {
   plans: P[]
+  pods?: CurrentPod[]
+  ready?: boolean
   catalog: { id: string, name: string }[]
   editing: string | null
   onOpen: (plan: P) => void
@@ -122,6 +124,8 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, editing, onOpe
 
   const gone = new Set(deleted)
   const today = now().toISOString().slice(0, 10)
+  const changes = ready && confirm ? physicalChanges(confirm, pods, catalog) : []
+  const replant = confirm?.layout.overrides?.replant
   const preview = confirm ? applyPreview(confirm, today) : null
   const unplaced = confirm?.layout.unplaced.length ?? 0
   return (
@@ -145,6 +149,7 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, editing, onOpe
             <Button
               variant="primary"
               icon={Sprout}
+              disabled={!ready}
               onClick={() => {
                 if (confirm) onApply(confirm.id)
                 setConfirm(null)
@@ -158,11 +163,22 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, editing, onOpe
       >
         {confirm && preview && (
           <div className="flex flex-col gap-2 text-[13px] text-fg-2">
-            <p>This writes the plan onto your pods:</p>
+            {!ready && <p role="status">Waiting for the current tower and plant catalog to review changes.</p>}
+            {changes.length > 0 && (
+              <>
+                <p className="font-medium text-fg">Review these changes and move the yCubes before applying.</p>
+                <ul className="max-h-48 overflow-auto rounded-lg border border-line p-3">
+                  {changes.map(change => <li key={change}>{change}</li>)}
+                </ul>
+              </>
+            )}
+            <p>Applying this plan updates your pods.</p>
             <ul className="list-disc pl-5">
-              {preview.now > 0 && <li>{`${plural(preview.now, 'pod')} marked seeded today.`}</li>}
-              {preview.later > 0 && <li>{`${plural(preview.later, 'pod')} kept for a later wave with ${preview.later === 1 ? 'its' : 'their'} sow date; you’ll get a reminder when each is due${preview.nextSow ? ` (next ${shortDate(preview.nextSow)})` : ''}.`}</li>}
-              <li>Pods the plan uses lose what they hold now; the rest stay as they are.</li>
+              {!replant && preview.now > 0 && <li>{`${plural(preview.now, 'pod')} marked seeded today.`}</li>}
+              {!replant && preview.later > 0 && <li>{`${plural(preview.later, 'pod')} kept for a later wave with ${preview.later === 1 ? 'its' : 'their'} sow date; you’ll get a reminder when each is due${preview.nextSow ? ` (next ${shortDate(preview.nextSow)})` : ''}.`}</li>}
+              {replant
+                ? <li>Placed plants keep their sow dates and status. Unplaced plants are removed.</li>
+                : <li>Pods the plan uses lose what they hold now; the rest stay as they are.</li>}
               {unplaced > 0 && <li className="text-warn">{`${plural(unplaced, 'pod')} that didn’t fit ${unplaced === 1 ? 'is' : 'are'} left out.`}</li>}
               <li>A grow cycle starts if none is running.</li>
             </ul>
