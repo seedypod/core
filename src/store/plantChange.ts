@@ -9,7 +9,7 @@ export function plantChange(before: Pod, after: Pod, current: PlantOrigin, from?
   }
   const plant = after.plant ?? 'Unnamed plant'
   if (from && from.slot !== slot) return { slot, ts, plantId: from.plantId, plant, detail: `Moved from pod ${from.slot}` }
-  if (before.status === 'empty' || (before.plant && after.plant !== before.plant) || (after.status === 'seeded' && before.plantedAt !== after.plantedAt)) {
+  if (!from && (before.status === 'empty' || (before.plant && after.plant !== before.plant) || (after.status === 'seeded' && before.plantedAt !== after.plantedAt))) {
     const plantId = crypto.getRandomValues(new Uint32Array(4)).join('-')
     return { slot, ts, plantId, plant, detail: `Added · ${after.status}${after.plantedAt ? ` · sown ${after.plantedAt}` : ''}` }
   }

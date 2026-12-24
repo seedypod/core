@@ -178,7 +178,15 @@ fn link_headers(damaged: u32, boots: Option<(usize, usize)>) -> HeaderMap {
     headers
 }
 
-async fn restart_camera(State(s): State<AppState>, Path(name): Path<String>) -> Response {
+async fn restart_camera(
+    State(s): State<AppState>,
+    Path(name): Path<String>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !peer.ip().is_loopback() || headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let Some(cam) = s.cameras.get(&name).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -500,9 +508,33 @@ mod tests {
             ("upper", StatusCode::NO_CONTENT),
         ] {
             let request = Request::post(format!("/camera/{name}/restart"))
+                .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                    [127, 0, 0, 1],
+                    1234,
+                ))))
                 .body(Body::empty())
                 .unwrap();
             assert_eq!(app.clone().oneshot(request).await.unwrap().status(), status);
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_rejects_remote_and_browser_requests() {
+        let (app, _, _) = app();
+        for ip in [[192, 168, 1, 2], [127, 0, 0, 1]] {
+            let mut req = Request::post("/camera/upper/restart")
+                .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((ip, 1234))));
+            if ip[0] == 127 {
+                req = req.header(header::ORIGIN, "http://example.org");
+            }
+            assert_eq!(
+                app.clone()
+                    .oneshot(req.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
         }
     }
 

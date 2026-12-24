@@ -292,6 +292,7 @@ describe('PlanPage', () => {
     const list = within(moves)
     expect(list.getByRole('listitem').textContent).toBe('Swap Jalapeño in pod 4 with Butterhead in pod 8 — Butterhead gets its ideal medium light.Review')
     fireEvent.click(list.getByRole('button', { name: 'Review move from pod 4 to pod 8' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(calls.swapPods).not.toHaveBeenCalled()
     fireEvent.click(list.getByRole('button', { name: 'Review move from pod 4 to pod 8' }))

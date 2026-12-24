@@ -85,7 +85,7 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
   catalog: { id: string, name: string }[]
   editing: string | null
   onOpen: (plan: P) => void
-  onApply: (id: string) => void
+  onApply: (id: string, reviewed?: string) => void
   onRemove: (id: string) => void
   now?: () => Date
 }) {
@@ -124,9 +124,14 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
 
   const gone = new Set(deleted)
   const today = now().toISOString().slice(0, 10)
+  const [reviewed, setReviewed] = useState<string>()
+  const revision = (plan: P) => plan.model !== 'nursery' && pods.length && pods.every(p => p.plantId)
+    ? JSON.stringify([plan.updatedAt, pods.map(p => [p.updatedAt, p.plantId])])
+    : undefined
+  const stale = confirm && reviewed !== revision(confirm)
   const changes = ready && confirm ? physicalChanges(confirm, pods, catalog) : []
   const replant = confirm?.layout.overrides?.replant
-  const preview = confirm ? applyPreview(confirm, today) : null
+  const preview = confirm ? applyPreview(confirm, today, pods, catalog) : null
   const unplaced = confirm?.layout.unplaced.length ?? 0
   return (
     <>
@@ -138,7 +143,20 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
               <Button size="sm" variant="ghost" onClick={() => undo(p.id)}>Undo</Button>
             </Card>
           )
-        : <PlanCard key={p.id} plan={p} names={plantNames(p, catalog)} editing={editing === p.id} onOpen={() => onOpen(p)} onApply={() => setConfirm(p)} onDelete={() => drop(p.id)} />)}
+        : (
+            <PlanCard
+              key={p.id}
+              plan={p}
+              names={plantNames(p, catalog)}
+              editing={editing === p.id}
+              onOpen={() => onOpen(p)}
+              onApply={() => {
+                setReviewed(revision(p))
+                setConfirm(p)
+              }}
+              onDelete={() => drop(p.id)}
+            />
+          ))}
       <Modal
         open={!!confirm}
         onClose={() => setConfirm(null)}
@@ -149,9 +167,12 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
             <Button
               variant="primary"
               icon={Sprout}
-              disabled={!ready}
+              disabled={!ready || !!stale}
               onClick={() => {
-                if (confirm) onApply(confirm.id)
+                if (confirm) {
+                  if (reviewed) onApply(confirm.id, reviewed)
+                  else onApply(confirm.id)
+                }
                 setConfirm(null)
               }}
             >
@@ -163,6 +184,7 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
       >
         {confirm && preview && (
           <div className="flex flex-col gap-2 text-[13px] text-fg-2">
+            {stale && <p role="alert">Pods changed. Close and review the layout again.</p>}
             {!ready && <p role="status">Waiting for the current tower and plant catalog to review changes.</p>}
             {changes.length > 0 && (
               <>
@@ -174,8 +196,8 @@ export function SavedPlans<P extends SavedPlan>({ plans, catalog, pods = [], rea
             )}
             <p>Applying this plan updates your pods.</p>
             <ul className="list-disc pl-5">
-              {!replant && preview.now > 0 && <li>{`${plural(preview.now, 'pod')} marked seeded today.`}</li>}
-              {!replant && preview.later > 0 && <li>{`${plural(preview.later, 'pod')} kept for a later wave with ${preview.later === 1 ? 'its' : 'their'} sow date; you’ll get a reminder when each is due${preview.nextSow ? ` (next ${shortDate(preview.nextSow)})` : ''}.`}</li>}
+              {preview.now > 0 && <li>{`${plural(preview.now, 'pod')} marked seeded today.`}</li>}
+              {preview.later > 0 && <li>{`${plural(preview.later, 'pod')} kept for a later wave with ${preview.later === 1 ? 'its' : 'their'} sow date; you’ll get a reminder when each is due${preview.nextSow ? ` (next ${shortDate(preview.nextSow)})` : ''}.`}</li>}
               {replant
                 ? <li>Placed plants keep their sow dates and status. Unplaced plants are removed.</li>
                 : <li>Pods the plan uses lose what they hold now; the rest stay as they are.</li>}

@@ -165,6 +165,22 @@ export class MemoryStore implements Store {
 
   private readonly plantLog: PlantEvent[] = []
   pods = {
+    transaction: <T>(work: () => T): T => {
+      const rows = new Map(this.podRows)
+      const events = this.plantLog.length
+      const plans = structuredClone(this.planRows)
+      const cycles = structuredClone(this.cycles)
+      try {
+        return work()
+      }
+      catch (error) {
+        this.plantLog.length = events
+        for (const [slot, row] of rows) this.podRows.set(slot, row)
+        for (const [id, plan] of plans) this.planRows.set(id, plan)
+        this.cycles.splice(0, this.cycles.length, ...cycles)
+        throw error
+      }
+    },
     origin: (slot: number) => ({ slot, plantId: this.plantLog.findLast(e => e.slot === slot)?.plantId ?? `initial-${slot}` }),
     history: (plantId?: string) => this.plantLog.filter(e => !plantId || e.plantId === plantId).slice(-100).reverse(),
     list: (): Pod[] => [...this.podRows.values()].sort((a, b) => a.slot - b.slot),

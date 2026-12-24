@@ -14,14 +14,14 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...rest }: { children: unknown, to: string }) => <a href={to} {...rest}>{children as string}</a>,
 }))
 vi.mock('@/src/utils/trpc', () => {
-  const key = (path: string, input?: { sensor?: string }) => (input?.sensor ? `${path}:${input.sensor}` : path)
+  const key = (path: string, input?: { sensor?: string, plantId?: string }) => (input?.sensor ? `${path}:${input.sensor}` : input?.plantId ? `${path}:${input.plantId}` : path)
   const calls = (path: string): unknown => new Proxy(() => undefined, {
     get: (_, k: string) => calls(path ? `${path}.${k}` : k),
     apply: () => ({ path }),
   })
   const node = (path: string): unknown => new Proxy({}, {
     get: (_, k: string) => {
-      if (k === 'useQuery') return (input?: { sensor?: string }) => ({ data: data.get(key(path, input)) })
+      if (k === 'useQuery') return (input?: { sensor?: string, plantId?: string }) => ({ data: data.get(key(path, input)) })
       if (k === 'useSubscription') return (_i: unknown, opts: { onData: (e: unknown) => void }) => (sub.onData = opts.onData)
       if (k === 'useMutation') return (opts?: { onSuccess?: () => void }) => ({ isPending: false, mutate: (i: unknown) => {
         mutate(path, i)
@@ -442,13 +442,15 @@ describe('check helpers', () => {
 
 describe('garden and device history', () => {
   it('follows a plant across moves and returns to the garden feed', () => {
+    data.set('grow.activity:b1', [{ title: 'Basil', plantId: 'b1', detail: 'Sown', ts: at(10) }])
     data.set('grow.activity', [{ title: 'Basil', plantId: 'b1', detail: 'Moved to pod 4', ts: at(12) }])
     page()
     fireEvent.click(screen.getByRole('button', { name: /Basil/ }))
     expect(screen.getByText('Plant history')).toBeTruthy()
-    expect(screen.getByText('Moved to pod 4')).toBeTruthy()
+    expect(screen.getByText('Sown')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'All activity' }))
     expect(screen.getByText('Garden activity')).toBeTruthy()
+    expect(screen.getByText('Moved to pod 4')).toBeTruthy()
   })
 
   it('distinguishes requested and observed watering times and light levels', () => {

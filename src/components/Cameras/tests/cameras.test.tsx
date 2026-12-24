@@ -5,7 +5,7 @@ import { buckets, cameraFailure, CamerasPage, failureHint } from '../CamerasPage
 
 const { data, capture, invalidate } = vi.hoisted(() => ({
   data: new Map<string, unknown>(),
-  capture: { calls: [] as unknown[], fail: new Set<string>() },
+  capture: { resets: [] as unknown[], calls: [] as unknown[], fail: new Set<string>() },
   invalidate: vi.fn(),
 }))
 
@@ -20,7 +20,7 @@ vi.mock('@/src/utils/trpc', async () => {
       camera: {
         restart: { useMutation: (opts: { onSettled: () => void }) => ({
           mutate: (input: unknown) => {
-            capture.calls.push(input)
+            capture.resets.push(input)
             opts.onSettled()
           },
         }) },
@@ -61,6 +61,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-01T12:00:00Z'))
   data.clear()
   capture.calls = []
+  capture.resets = []
   capture.fail.clear()
   invalidate.mockReset()
   // Newest first, as the API returns them.
@@ -78,9 +79,10 @@ describe('CamerasPage', () => {
   it('requires confirmation and targets only the chosen camera', () => {
     render(<CamerasPage />)
     fireEvent.click(within(screen.getByTestId('camera-lower')).getByText('Restart camera'))
-    expect(capture.calls).toEqual([])
+    expect(capture.resets).toEqual([])
     fireEvent.click(screen.getByText('Restart and capture'))
-    expect(capture.calls).toEqual([{ camera: 'lower' }])
+    expect(capture.calls).toEqual([])
+    expect(capture.resets).toEqual([{ camera: 'lower' }])
   })
 
   it('sums the last two days of frames under the timelapse interval', () => {
@@ -212,8 +214,9 @@ it('resets only the confirmed camera', () => {
   const buttons = screen.getAllByRole('button', { name: 'Restart camera' })
   fireEvent.click(buttons[0] as HTMLElement)
   fireEvent.click(screen.getByText('Cancel'))
-  expect(capture.calls).toEqual([])
+  expect(capture.resets).toEqual([])
   fireEvent.click(buttons[1] as HTMLElement)
   fireEvent.click(screen.getByText('Restart and capture'))
-  expect(capture.calls).toEqual([{ camera: 'lower' }])
+  expect(capture.calls).toEqual([])
+  expect(capture.resets).toEqual([{ camera: 'lower' }])
 })

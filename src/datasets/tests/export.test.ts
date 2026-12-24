@@ -15,12 +15,26 @@ import type { PodLabel } from '../../store/types'
 import { cropPixels } from '../../vision/regions'
 import { jpeg } from '../../vision/tests/fixtures'
 import { datasetName, resolveWindow } from '../export'
+import { stage } from '../stage'
 import { entryChunks, header, tarStream } from '../tar'
 
 const now = new Date('2026-10-31T12:00:00Z')
 const dirs: string[] = []
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+it('admits one staged archive per directory and releases it on abort or close', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+  dirs.push(dir)
+  const controller = new AbortController()
+  controller.abort()
+  await expect(stage(dir, [1], [], controller.signal)).rejects.toThrow()
+  const files = await stage(dir, [1], [])
+  await expect(stage(dir, [], [])).rejects.toThrow(/already in progress/)
+  await files.close()
+  await (await stage(dir, [], [])).close()
+  expect(readdirSync(dir)).toEqual([])
 })
 
 async function unit() {

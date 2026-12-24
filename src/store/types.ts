@@ -483,6 +483,7 @@ export interface Store {
     history(): GrowCycle[]
   }
   pods: {
+    transaction<T>(work: () => T): T
     list(): Pod[]
     origin(slot: number): PlantOrigin
     history(plantId?: string): PlantEvent[]

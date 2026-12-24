@@ -284,7 +284,9 @@ export function PlanPage() {
     const was = edited
     setMoving({ from, to })
     if (bySlot.has(from) || bySlot.has(to)) swap(from, to)
-    swapPods.mutate({ a: from, b: to }, {
+    const pair = [from, to].map(slot => pods.data?.find(p => p.slot === slot))
+    const reviewed = pair.every(p => p?.plantId) ? JSON.stringify(pair.map(p => [p?.updatedAt, p?.plantId])) : undefined
+    swapPods.mutate({ a: from, b: to, reviewed }, {
       onError: () => {
         setEdited(was)
         setMoving(null)
@@ -292,7 +294,7 @@ export function PlanPage() {
     })
   }
   // Any pod onto any other, on the grid or the tower: pods with a plant in either swap their records, plans alone their pins. One swap at a time.
-  const snapshot = (a: number, b: number) => JSON.stringify([a, b].map(slot => [planted.get(slot), bySlot.get(slot)?.plantId]))
+  const snapshot = (a: number, b: number) => JSON.stringify([a, b].map(slot => [pods.data?.find(p => p.slot === slot), bySlot.get(slot)?.plantId]))
   const exchange = (from: number, to: number) => {
     if (from === to || moving) return
     if (planted.has(from) || planted.has(to)) setReview({ from, to, snapshot: snapshot(from, to) })
@@ -528,7 +530,7 @@ export function PlanPage() {
           setSwapping(null)
           document.getElementById('plan-layout')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
         }}
-        onApply={id => apply.mutate({ id })}
+        onApply={(id, reviewed) => apply.mutate({ id, reviewed })}
         onRemove={id => remove.mutate({ id })}
       />
       {review && (
@@ -565,7 +567,7 @@ export function PlanPage() {
                     Record move
                   </Button>
                 )}
-            <Button onClick={() => setReview(null)}>Cancel</Button>
+            <Button autoFocus onClick={() => setReview(null)}>Cancel</Button>
           </div>
         </Modal>
       )}

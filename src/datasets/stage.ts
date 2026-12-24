@@ -1,12 +1,32 @@
 import { randomUUID } from 'node:crypto'
-import { open, unlink } from 'node:fs/promises'
+import { open, statfs, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatasetFiles } from '../store/types'
 
+const active = new Set<string>()
+const RESERVE = 128 * 1024 * 1024
 const CHUNK = 64 * 1024
 
 /** Tar needs byte lengths up front. Unlink immediately so even a crash frees the file. */
 export async function stage(dir: string, analyses: Iterable<unknown>, telemetry: Iterable<unknown>, signal?: AbortSignal): Promise<DatasetFiles> {
+  if (active.has(dir)) throw new Error('A dataset export is already in progress')
+  active.add(dir)
+  try {
+    const files = await spool(dir, analyses, telemetry, signal)
+    return { ...files, close: async () => {
+      try {
+        await files.close()
+      }
+      finally { active.delete(dir) }
+    } }
+  }
+  catch (error) {
+    active.delete(dir)
+    throw error
+  }
+}
+
+async function spool(dir: string, analyses: Iterable<unknown>, telemetry: Iterable<unknown>, signal?: AbortSignal): Promise<DatasetFiles> {
   const path = join(dir, `.export-${randomUUID()}`)
   const file = await open(path, 'wx+', 0o600)
   let offset = 0
@@ -17,6 +37,8 @@ export async function stage(dir: string, analyses: Iterable<unknown>, telemetry:
     const flush = async () => {
       signal?.throwIfAborted()
       const data = Buffer.from(batch)
+      const { bavail, bsize } = await statfs(dir)
+      if (bavail * bsize - data.length < RESERVE) throw new Error('Not enough space to export while reserving 128 MiB for the database')
       await file.writeFile(data)
       offset += data.length
       batch = ''

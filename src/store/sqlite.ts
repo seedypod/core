@@ -195,6 +195,7 @@ export class SqliteStore implements Store {
   }
 
   pods = {
+    transaction: <T>(work: () => T): T => this.sqlite.transaction(work).immediate(),
     origin: (slot: number): PlantOrigin => {
       const row = this.db.select({ plantId: t.plantEvents.plantId }).from(t.plantEvents)
         .where(eq(t.plantEvents.slot, slot)).orderBy(desc(t.plantEvents.id)).limit(1).get()

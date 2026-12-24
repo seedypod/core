@@ -122,5 +122,5 @@ export function swapPodRecords(store: Pick<Store, 'pods'>, a: number, b: number,
   const holds = (p: Pod) => ({ plant: p.plant, plantedAt: p.plantedAt, status: p.status, notes: p.notes, lastHarvestAt: p.lastHarvestAt })
   const fromA = store.pods.origin(a)
   const fromB = store.pods.origin(b)
-  return [store.pods.update(a, holds(pb), ts, fromB), store.pods.update(b, holds(pa), ts, fromA)]
+  return store.pods.transaction(() => [store.pods.update(a, holds(pb), ts, fromB), store.pods.update(b, holds(pa), ts, fromA)])
 }

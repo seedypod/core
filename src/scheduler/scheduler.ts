@@ -216,8 +216,9 @@ export class Scheduler {
     let startedAt: string | null = null
     let reason: string | null = null
     try {
+      const previous = hal.snapshot().actuators.pump
       const state = await hal.setActuator('pump', { on: true, level: s.spec.level, durationS: s.spec.durationS })
-      if (state.on) startedAt = state.since
+      if (state.on) startedAt = previous?.on && previous.since === state.since ? null : state.since
       else reason = refusalReason(hal.snapshot(), undefined, state)
     }
     catch (e) {
@@ -226,7 +227,10 @@ export class Scheduler {
     const at = minuteToHHMM(s.spec.minute)
     if (reason === null) {
       this.retries.delete(s.id)
-      store.schedules.setRunResult(key, 'fired', { ...attempt, startedAt })
+      // The terminal MQTT report can arrive before the command promise resumes.
+      const last = hal.snapshot().lastRun
+      const end = last && last.startedAt === startedAt ? { endedAt: last.endedAt, endedBy: last.endedBy, fault: last.fault } : undefined
+      store.schedules.setRunResult(key, 'fired', { ...attempt, startedAt, ...(end && { end }) })
       events.emit({ kind: 'schedule', action: 'fired', id: s.id })
       this.log(`pump schedule ${s.name} fired for ${s.spec.durationS}s${tries > 1 ? ` on try ${tries}` : ''}`)
       if (store.alerts.list({ activeOnly: true }).some(a => a.kind === MISSED_ALERT)) {

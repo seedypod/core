@@ -53,6 +53,22 @@ describe('SavedPlans', () => {
     expect(screen.getByText('editing')).toBeTruthy()
   })
 
+  it('blocks a reviewed plan when a plant changes and sends the revision after review', () => {
+    const p = props()
+    const pods = [{ slot: 1, plant: 'Basil', status: 'growing', plantId: 'b1', updatedAt: 't' }]
+    const { rerender } = render(<SavedPlans {...p} pods={pods} />)
+    const apply = () => fireEvent.click(screen.getAllByRole('button', { name: 'Apply to tower' }).slice(-1)[0] as HTMLElement)
+    apply()
+    rerender(<SavedPlans {...p} pods={[{ ...pods[0] as typeof pods[number], plantId: 'b2' }]} />)
+    expect(screen.getByRole('alert').textContent).toMatch(/Pods changed/)
+    apply()
+    expect(p.onApply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Cancel'))
+    apply()
+    apply()
+    expect(p.onApply).toHaveBeenCalledWith('order', JSON.stringify([order.updatedAt, [['t', 'b2']]]))
+  })
+
   it('reviews moves and removals before applying a replant', () => {
     const p = props()
     const plan = { ...order, layout: { ...order.layout, overrides: { replant: true } } }
@@ -60,6 +76,8 @@ describe('SavedPlans', () => {
     render(<SavedPlans {...p} plans={[plan]} pods={pods} />)
     fireEvent.click(screen.getByRole('button', { name: 'Apply to tower' }))
     const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/2 pods marked seeded today/)).toBeTruthy()
+    expect(dialog.getByText(/1 pod kept for a later wave/)).toBeTruthy()
     expect(dialog.getByText('Basil · Pod 1 → 25')).toBeTruthy()
     expect(dialog.getByText('Pod 2 · Remove Basil')).toBeTruthy()
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))

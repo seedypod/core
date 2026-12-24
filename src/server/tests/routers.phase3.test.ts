@@ -29,6 +29,14 @@ describe('phase 3 routers', () => {
     expect((await c.schedules.remove({ id: 'l' })).removed).toBe(true)
   })
 
+  it('does not attribute an existing manual run to the schedule that extends it', async () => {
+    const { c, core, hal, store } = caller()
+    await hal.setActuator('pump', { on: true, durationS: 45 })
+    store.schedules.upsert({ id: 'water', kind: 'pump', name: 'Noon', enabled: true, days: 127, spec: { minute: 720, durationS: 60 } })
+    await core.scheduler.tick()
+    expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'unconfirmed', startedAt: null })
+  })
+
   it('keeps a schedule unconfirmed until its own run ends and retains the requested duration', async () => {
     const { c, core, hal, store } = caller()
     core.recorder.start()
@@ -62,7 +70,9 @@ describe('phase 3 routers', () => {
   it('filters the garden feed to one plant after a move', async () => {
     const { c, store } = caller()
     await c.grow.updatePod({ slot: 1, plant: 'Basil', status: 'seeded' })
-    await c.grow.swapPods({ a: 1, b: 2 })
+    await expect(c.grow.swapPods({ a: 1, b: 2, reviewed: 'old' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const reviewed = JSON.stringify((await c.grow.pods()).slice(0, 2).map(p => [p.updatedAt, p.plantId]))
+    await c.grow.swapPods({ a: 1, b: 2, reviewed })
     store.alerts.raise('camera_missing', 'lower camera', new Date().toISOString())
     expect(await c.grow.activity()).toHaveLength(3)
     const plantId = store.pods.origin(2).plantId

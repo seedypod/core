@@ -481,7 +481,9 @@ export const visionRouter = router({
       const order = podOrder(ctx.store)
       if (!order || order.key !== input.key) throw new TRPCError({ code: 'CONFLICT', message: 'what\'s out of order has changed since it was shown; look again' })
       const ts = (ctx.now?.() ?? new Date()).toISOString()
-      for (const [a, b] of order.recordSwaps) swapPodRecords(ctx.store, a, b, ts)
+      ctx.store.pods.transaction(() => {
+        for (const [a, b] of order.recordSwaps) swapPodRecords(ctx.store, a, b, ts)
+      })
       if (order.recordSwaps.length) ctx.events.emit({ kind: 'mutation', path: 'pods' })
       return { swapped: order.recordSwaps, unresolved: order.recordsUnresolved }
     }),

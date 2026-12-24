@@ -392,7 +392,7 @@ impl<R: CommandRunner> UvcCamera<R> {
         let address = usb_address(&interface)?;
         info!(camera = %self.name, %address, "requested camera reset");
         let result = self.runner.run("usbreset", &[address], Duration::from_secs(10))?;
-        if result.to_lowercase().contains("failed") {
+        if !result.trim_end().to_ascii_lowercase().ends_with("ok") {
             return Err(DeviceError::Other(result));
         }
         self.failing = false;
@@ -402,7 +402,14 @@ impl<R: CommandRunner> UvcCamera<R> {
 
 impl<R: CommandRunner> Camera for UvcCamera<R> {
     fn restart(&mut self) -> Result<(), DeviceError> {
-        self.reset_video_node(Path::new("/sys/class/video4linux"))
+        self.reset_video_node(Path::new("/sys/class/video4linux"))?;
+        for _ in 0..20 {
+            if self.node().is_ok() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Err(DeviceError::NotPresent)
     }
 
     fn name(&self) -> &str {
@@ -499,7 +506,7 @@ mod tests {
                 assert_eq!(program, "usbreset");
                 assert_eq!(args, ["003/002"]);
                 assert_eq!(timeout, Duration::from_secs(10));
-                Ok(if self.0 { "Reset failed" } else { "ok" }.into())
+                Ok(if self.0 { "can't open device" } else { "ok" }.into())
             }
         }
         let dir = scratch("reset");

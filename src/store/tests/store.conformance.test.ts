@@ -78,6 +78,21 @@ for (const [name, make] of impls) {
       expect(store.schedules.recentRuns()[0]).toMatchObject({ firedAt: 't', attempt })
     })
 
+    it('preserves an explicit origin through renaming and rolls back a failed move', () => {
+      store = make()
+      store.pods.update(1, { plant: 'basil', status: 'growing' }, 'a')
+      const origin = store.pods.origin(1)
+      store.pods.update(1, { plant: 'Basil' }, 'b', origin)
+      expect(store.pods.origin(1)).toEqual(origin)
+      const history = store.pods.history()
+      expect(() => store.pods.transaction(() => {
+        swapPodRecords(store, 1, 2, 'c')
+        throw new Error('interrupted')
+      })).toThrow('interrupted')
+      expect(store.pods.list()[0]?.plant).toBe('Basil')
+      expect(store.pods.history()).toEqual(history)
+    })
+
     it('separates identical plants through swaps, cuts and replanting', () => {
       store = make()
       for (const slot of [1, 2]) store.pods.update(slot, { plant: 'Basil', status: 'growing' }, 'a')
