@@ -25,6 +25,7 @@ export function StatusPage() {
       <HealthStrip />
       <AlertCard />
       <TodayTimeline />
+      <RunHistory />
       <StatusCards />
     </div>
   )
@@ -52,6 +53,46 @@ export function useLiveReadings(paused: boolean): { hz: number | null, ageS: num
   const hz = first !== undefined && last !== undefined && last > first ? (recent.length - 1) / ((last - first) / 1000) : null
   const ageS = live.newest === null ? null : Math.max(0, (now - live.newest) / 1000)
   return { hz, ageS }
+}
+
+function RunHistory() {
+  const receipts = trpc.schedules.receipts.useQuery(undefined, { refetchInterval: 30_000 })
+  if (!receipts.data) return receipts.error ? <p role="alert">{receipts.error.message}</p> : null
+  const { pump, light } = receipts.data
+  return (
+    <section className="rounded-[14px] border border-line bg-surface p-5">
+      <h2 className="font-semibold">Watering and light</h2>
+      <p className="mt-2 text-sm text-fg-2">
+        Light ·
+        {' '}
+        {light.actual === null ? 'No reading' : `${light.actual}% observed`}
+        {' '}
+        ·
+        {' '}
+        {light.target === null ? 'No scheduled target' : `${light.target}% scheduled`}
+        {' '}
+        {light.source && `(${light.source})`}
+      </p>
+      <h3 className="mt-4 text-sm font-medium">Scheduled watering</h3>
+      {!pump.length && <p className="text-sm text-fg-2">No scheduled runs recorded yet.</p>}
+      <ul className="divide-y divide-line text-sm">
+        {pump.map(run => (
+          <li key={run.key} className="flex flex-wrap justify-between gap-2 py-2">
+            <time dateTime={run.firedAt}>{new Date(run.firedAt).toLocaleString()}</time>
+            <span>
+              {run.durationS && `${run.durationS}s requested · `}
+              {run.tries > 1 && `Try ${run.tries} · `}
+              {run.status}
+              {run.startedAt && run.endedAt && ` · ${Math.round((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000)}s observed`}
+              {run.fault && ` · ${run.fault}`}
+              {run.result.startsWith('refused:') && ` · ${run.result.slice(9)}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-fg-3">Completed means the pump reached its timer. Water flow is not measured.</p>
+    </section>
+  )
 }
 
 function LivePill() {

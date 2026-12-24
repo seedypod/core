@@ -69,6 +69,14 @@ for (const [name, make] of impls) {
       expect(store.schedules.list()).toHaveLength(0)
     })
 
+    it('persists the final attempt alongside its original schedule time', () => {
+      store = make()
+      store.schedules.recordRun({ key: 'k', scheduleId: 'water', firedAt: 't', result: 'pending' })
+      const attempt = { startedAt: 't2', durationS: 60, tries: 2, end: { endedAt: 't3', endedBy: 'fault' as const, fault: 'dry' } }
+      store.schedules.setRunResult('k', 'fired', attempt)
+      expect(store.schedules.recentRuns()[0]).toMatchObject({ firedAt: 't', attempt })
+    })
+
     it('alerts raise once per kind, clear, acknowledge, dismiss', () => {
       store = make()
       const a = store.alerts.raise('water_low', 'low', '2026-01-01T00:00:00Z')

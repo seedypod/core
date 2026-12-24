@@ -29,6 +29,24 @@ describe('phase 3 routers', () => {
     expect((await c.schedules.remove({ id: 'l' })).removed).toBe(true)
   })
 
+  it('keeps a schedule unconfirmed until its own run ends and retains the requested duration', async () => {
+    const { c, core, hal, store } = caller()
+    core.recorder.start()
+    try {
+      store.schedules.upsert({ id: 'water', kind: 'pump', name: 'Noon', enabled: true, days: 127, spec: { minute: 720, durationS: 60 } })
+      await core.scheduler.tick()
+      expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'running', durationS: 60 })
+      store.schedules.remove('water')
+      hal.tick(60)
+      expect((await c.schedules.receipts()).pump[0]).toMatchObject({ status: 'completed', durationS: 60 })
+      store.schedules.recordRun({ key: 'legacy', scheduleId: 'old', firedAt: new Date().toISOString(), result: 'fired' })
+      expect((await c.schedules.receipts()).pump[0]?.status).toBe('unconfirmed')
+    }
+    finally {
+      core.recorder.stop()
+    }
+  })
+
   it('grow cycle and pods round-trip', async () => {
     const { c } = caller()
     expect((await c.grow.current()).cycle).toBeNull()

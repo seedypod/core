@@ -139,6 +139,10 @@ export class Scheduler {
     this.log = deps.log ?? (() => undefined)
   }
 
+  retrying(key: string): boolean {
+    return [...this.retries.values()].some(r => r.key === key)
+  }
+
   start(intervalMs = 60_000): void {
     this.stop()
     this.timer = setInterval(() => void this.tick(), intervalMs)
@@ -208,10 +212,13 @@ export class Scheduler {
   /** One try of a scheduled run; true when hald started the pump. */
   private async runPump(s: Schedule & { spec: PumpSpec }, key: string, tries: number, now: Date): Promise<boolean> {
     const { store, hal, events } = this.deps
+    const attempt = { durationS: s.spec.durationS, tries }
+    let startedAt: string | null = null
     let reason: string | null = null
     try {
       const state = await hal.setActuator('pump', { on: true, level: s.spec.level, durationS: s.spec.durationS })
-      if (!state.on) reason = refusalReason(hal.snapshot(), undefined, state)
+      if (state.on) startedAt = state.since
+      else reason = refusalReason(hal.snapshot(), undefined, state)
     }
     catch (e) {
       reason = refusalReason(hal.snapshot(), e)
@@ -219,7 +226,7 @@ export class Scheduler {
     const at = minuteToHHMM(s.spec.minute)
     if (reason === null) {
       this.retries.delete(s.id)
-      store.schedules.setRunResult(key, 'fired')
+      store.schedules.setRunResult(key, 'fired', { ...attempt, startedAt })
       events.emit({ kind: 'schedule', action: 'fired', id: s.id })
       this.log(`pump schedule ${s.name} fired for ${s.spec.durationS}s${tries > 1 ? ` on try ${tries}` : ''}`)
       if (store.alerts.list({ activeOnly: true }).some(a => a.kind === MISSED_ALERT)) {
@@ -228,7 +235,7 @@ export class Scheduler {
       }
       return true
     }
-    store.schedules.setRunResult(key, `refused: ${reason}`)
+    store.schedules.setRunResult(key, `refused: ${reason}`, { ...attempt, startedAt: null })
     // console.warn reaches the unit's journal; the routine log doesn't.
     const left = PUMP_RETRIES + 1 - tries
     console.warn(`pump schedule ${s.name} (${at}) refused on try ${tries}: ${reason}${left > 0 ? `; trying again in a minute (${left} left)` : '; giving up'}`)

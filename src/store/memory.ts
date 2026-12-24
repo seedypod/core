@@ -73,9 +73,9 @@ export class MemoryStore implements Store {
       this.runs.push(run)
       return true
     },
-    setRunResult: (key: string, result: string): void => {
+    setRunResult: (key: string, result: string, attempt?: NonNullable<ScheduleRun['attempt']>): void => {
       const run = this.runs.find(r => r.key === key)
-      if (run) run.result = result
+      if (run) Object.assign(run, { result, ...(attempt && { attempt }) })
     },
     recentRuns: (limit = 50): ScheduleRun[] => this.runs.slice(-limit).reverse(),
   }

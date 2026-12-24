@@ -109,7 +109,13 @@ export interface Schedule {
   updatedAt: string
 }
 
-export interface ScheduleRun { scheduleId: string, key: string, firedAt: string, result: string }
+export interface PumpAttempt {
+  startedAt: string | null
+  durationS: number
+  tries: number
+  end?: { endedAt: string, endedBy: 'stop' | 'deadline' | 'fault', fault: string | null }
+}
+export interface ScheduleRun { scheduleId: string, key: string, firedAt: string, result: string, attempt?: PumpAttempt | null }
 
 export interface AlertRow {
   id: number
@@ -438,7 +444,7 @@ export interface Store {
     /** Returns false if the key was already recorded (idempotent firing). */
     recordRun(run: ScheduleRun): boolean
     /** What came of a recorded run (`fired`, `refused: <why>`); a key never recorded is left alone. */
-    setRunResult(key: string, result: string): void
+    setRunResult(key: string, result: string, attempt?: PumpAttempt): void
     recentRuns(limit?: number): ScheduleRun[]
   }
   alerts: {

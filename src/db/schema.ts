@@ -4,6 +4,7 @@
  * biometrics.db only if it grows.
  */
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import type { PumpAttempt } from '../store/types'
 import type { RegionCalibration } from '../vision/regions'
 
 export const deviceSettings = sqliteTable('device_settings', {
@@ -91,6 +92,7 @@ export const scheduleRuns = sqliteTable('schedule_runs', {
   /** Idempotency key: `${scheduleId}:${localDate}:${minute}` */
   key: text().notNull().unique(),
   firedAt: text().notNull(),
+  attempt: text({ mode: 'json' }).$type<PumpAttempt>(),
   result: text().notNull(),
 })
 

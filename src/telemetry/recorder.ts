@@ -94,6 +94,16 @@ export class Recorder {
     const { store } = this.opts
     const now = this.now()
     switch (event.type) {
+      case 'pumpRun': {
+        // The HAL supplies both timestamps. Never attach a later manual run to a schedule.
+        const { startedAt, endedAt, endedBy, fault } = event.run
+        const matches = store.schedules.recentRuns().filter(r => r.attempt?.startedAt === startedAt)
+        const run = matches[0]
+        if (matches.length === 1 && run?.attempt && !run.attempt.end) {
+          store.schedules.setRunResult(run.key, run.result, { ...run.attempt, end: { endedAt, endedBy, fault } })
+        }
+        break
+      }
       case 'sensor': {
         const last = this.lastSample.get(event.id)
         if (last === undefined || now.getTime() - last >= this.intervalMs) {

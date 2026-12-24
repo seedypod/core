@@ -21,6 +21,7 @@ import type { Notifier } from '../notify/notifier'
 import type { PumpBoost } from '../hardware/boost'
 
 export interface Context {
+  retrying?: (key: string) => boolean
   hal: HalClient
   events: EventBus
   store: Store
