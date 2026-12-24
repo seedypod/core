@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/system", get(system))
         .route("/state", get(snapshot))
+        .route("/camera/{name}/restart", post(restart_camera))
         .route("/camera/{file}", get(camera))
         .route("/camera/full/{file}", get(camera_full));
     let r = if state.sim.is_some() {
@@ -175,6 +176,25 @@ fn link_headers(damaged: u32, boots: Option<(usize, usize)>) -> HeaderMap {
         }
     }
     headers
+}
+
+async fn restart_camera(State(s): State<AppState>, Path(name): Path<String>) -> Response {
+    let Some(cam) = s.cameras.get(&name).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || {
+        let mut camera = cam
+            .try_lock()
+            .map_err(|_| "Camera busy, try again after capture".to_string())?;
+        let _busy = s.captures.begin();
+        camera.restart().map_err(|e| e.to_string())
+    })
+    .await
+    {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(message)) => (StatusCode::SERVICE_UNAVAILABLE, message).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn camera(State(s): State<AppState>, Path(file): Path<String>) -> Response {

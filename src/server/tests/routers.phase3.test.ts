@@ -67,6 +67,19 @@ describe('phase 3 routers', () => {
     await expect(c.camera.get({ id: 'pruned' })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
+  it('only confirms a restart with a new frame from the selected camera', async () => {
+    const { c, hal } = caller()
+    const calls: string[] = []
+    hal.restartCamera = async camera => void calls.push(camera)
+    await expect(c.camera.restart({ camera: 'upper' })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    const frame = new Uint8Array(4096)
+    frame.set([0xFF, 0xD8])
+    frame.set([0xFF, 0xD9], 4094)
+    hal.captureStill = async () => frame
+    expect(await c.camera.restart({ camera: 'lower' })).toMatchObject({ camera: 'lower' })
+    expect(calls).toEqual(['upper', 'lower'])
+  })
+
   it('takes a pod-ID still on demand without adding a capture (#224)', async () => {
     const { c, hal } = caller()
     await expect(c.camera.capturePodId({ camera: 'upper' })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })

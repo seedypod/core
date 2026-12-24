@@ -18,6 +18,7 @@ vi.mock('@/src/utils/trpc', async () => {
     trpc: {
       useUtils: () => ({ camera: { invalidate }, alerts: { invalidate } }),
       camera: {
+        restart: { useMutation: () => ({ mutate: (input: unknown) => capture.calls.push(input) }) },
         list: { useQuery: (input: { camera: string }) => ({ data: data.get(`frames-${input.camera}`) }) },
         capture: { useMutation: (o?: { onSettled?: () => void }) => {
           const [error, setError] = useState<Error | null>(null)
@@ -69,6 +70,14 @@ afterEach(() => {
 })
 
 describe('CamerasPage', () => {
+  it('requires confirmation and targets only the chosen camera', () => {
+    render(<CamerasPage />)
+    fireEvent.click(within(screen.getByTestId('camera-lower')).getByText('Restart camera'))
+    expect(capture.calls).toEqual([])
+    fireEvent.click(screen.getByText('Restart and capture'))
+    expect(capture.calls).toEqual([{ camera: 'lower' }])
+  })
+
   it('sums the last two days of frames under the timelapse interval', () => {
     render(<CamerasPage />)
     expect(screen.getByText('Timelapse every 60 min · 3 frames in the last 2 days')).toBeTruthy()

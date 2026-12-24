@@ -265,6 +265,10 @@ export class SimHal implements HalClient {
     this.emit({ type: 'actuator', id: 'pump', state: this.pumpState() })
   }
 
+  async restartCamera(camera: 'upper' | 'lower'): Promise<void> {
+    void camera
+  }
+
   async captureStill(camera: 'upper' | 'lower'): Promise<Uint8Array> {
     // 1x1 JPEG placeholder; the demo UI renders a generated SVG instead.
     void camera
