@@ -45,6 +45,8 @@ export interface CaptureServiceOptions {
   analysis?: { enqueue(c: Capture, bytes: Uint8Array): void, removeArtifacts(captureId: string): Promise<void> }
   /** Every still once it is stored, scheduled or on demand. */
   onStored?: (c: Capture) => void
+  /** How long `start` waits for hald to say which cameras the unit has before going by both. */
+  systemWaitMs?: number
 }
 
 /** SOI at the start and EOI at the end: the whole file arrived. */
@@ -60,6 +62,16 @@ type Cam = 'upper' | 'lower'
  * until the next interval.
  */
 const RETRY_DELAYS_MIN = [2, 5, 15]
+
+/** What a unit has until hald says otherwise, as HomeKit and Home Assistant also assume. */
+const BOTH: readonly Cam[] = ['upper', 'lower']
+
+/** Asked for a camera hald doesn't report for this unit. It isn't a failed camera: trying again can't help. */
+export class NoSuchCamera extends Error {
+  constructor(readonly camera: Cam) {
+    super(`this unit has no ${camera} camera`)
+  }
+}
 
 /** The latest full-size pod-ID still of a camera (#224). Kept apart from the captures. */
 export interface PodIdStill {
@@ -91,6 +103,8 @@ export class CaptureService {
   private intervalMin = 0
   /** At most one pending retry per camera. */
   private readonly retries = new Map<Cam, ReturnType<typeof setTimeout>>()
+  /** Ends the wait for hald's first report that `start` began, if it is still on. */
+  private waiting: (() => void) | null = null
   private readonly podIds = new Map<Cam, PodIdStill>()
 
   constructor(private readonly o: CaptureServiceOptions) {
@@ -98,6 +112,25 @@ export class CaptureService {
     this.keep = o.keep ?? 720
     this.minBytes = o.minBytes ?? 1024
     this.link = new LinkWatch(o.store.alerts)
+    // hald says which cameras the unit has in `system`. This goes by every one
+    // it sends, whether or not periodic capture is on, for as long as the service lasts.
+    o.hal.subscribe((e) => {
+      if (e.type === 'system') this.reconcile()
+    })
+  }
+
+  /**
+   * The cameras hald reports for this unit (`caps.cameras`): both on a Home,
+   * one on a unit configured with one, such as a Studio. Both until hald has
+   * reported, so a two-camera unit never sees a difference.
+   */
+  private cameras(): readonly Cam[] {
+    return this.o.hal.snapshot().system?.caps.cameras ?? BOTH
+  }
+
+  /** Refuses a camera the unit doesn't have before hald is asked. There is no camera to have failed, so nothing is alerted on. */
+  private mustHave(camera: Cam): void {
+    if (!this.cameras().includes(camera)) throw new NoSuchCamera(camera)
   }
 
   /** What this capture says about the link. `good` is a frame hald was happy with. */
@@ -116,7 +149,24 @@ export class CaptureService {
     this.report(ts)
   }
 
+  /**
+   * Lets go of the failure of a camera hald no longer reports. Nothing could
+   * clear it, so it would hold `camera_missing` up for good. A camera that is
+   * still reported keeps its failure, and with nothing to let go of the alert
+   * is left alone: hald raises and clears it too.
+   */
+  private reconcile(): void {
+    const cameras = this.cameras()
+    if ([...this.failing.keys()].some(cam => !cameras.includes(cam))) this.report(this.now().toISOString())
+  }
+
   private report(ts: string): void {
+    // Only a camera the unit has can be failing. This also catches a still
+    // that failed just after hald stopped reporting its camera.
+    const cameras = this.cameras()
+    for (const cam of [...this.failing.keys()]) {
+      if (!cameras.includes(cam)) this.failing.delete(cam)
+    }
     const detail = [...this.failing.values()].join('; ')
     if (!detail) this.o.store.alerts.clear('camera_missing', ts)
     else {
@@ -128,6 +178,7 @@ export class CaptureService {
   }
 
   async capture(camera: Cam): Promise<Capture> {
+    this.mustHave(camera)
     let bytes: Uint8Array
     try {
       bytes = await this.o.hal.captureStill(camera)
@@ -168,9 +219,11 @@ export class CaptureService {
    * A full-size still for reading the pods' dot codes (#224). It is not a
    * capture: it isn't listed, scored, pruned with them or counted by the link
    * watch, and a failure raises no alert. Only the latest per camera is kept,
-   * overwritten each time.
+   * overwritten each time. A camera the unit doesn't have is refused as it is
+   * for a regular still.
    */
   async capturePodId(camera: Cam): Promise<{ still: PodIdStill, bytes: Uint8Array }> {
+    this.mustHave(camera)
     if (!this.o.hal.captureFull) throw new Error('this hardware has no full-size stills')
     const bytes = await this.o.hal.captureFull(camera)
     if (bytes.byteLength < this.minBytes || !isWholeJpeg(bytes)) throw new Error(`${camera} camera returned no usable full-size image`)
@@ -201,10 +254,10 @@ export class CaptureService {
   }
 
   /**
-   * Periodic captures of both cameras. Already running at `intervalMin`, this
-   * leaves the cadence alone, so saving other settings doesn't push the next
-   * still back. Starting takes one right away when a camera's newest still is
-   * already due, so a restart doesn't cost one.
+   * Periodic captures of every camera the unit has. Already running at
+   * `intervalMin`, this leaves the cadence alone, so saving other settings
+   * doesn't push the next still back. Starting takes one right away when a
+   * camera's newest still is already due, so a restart doesn't cost one.
    */
   start(intervalMin: number): void {
     if (this.timer && intervalMin === this.intervalMin) return
@@ -212,36 +265,69 @@ export class CaptureService {
     if (intervalMin <= 0) return
     this.intervalMin = intervalMin
     this.timer = setInterval(() => void this.captureAll(), intervalMin * 60_000)
-    const due = this.now().getTime() - intervalMin * 60_000
-    const stale = (['upper', 'lower'] as const).some((cam) => {
-      const [last] = this.o.store.captures.list(cam, 1)
-      return !last || Date.parse(last.ts) <= due
+    this.onceCamerasKnown(() => {
+      const due = this.now().getTime() - intervalMin * 60_000
+      // A camera the unit lacks has no still to go by, and would look due for good.
+      const stale = this.cameras().some((cam) => {
+        const [last] = this.o.store.captures.list(cam, 1)
+        return !last || Date.parse(last.ts) <= due
+      })
+      if (stale) void this.captureAll()
     })
-    if (stale) void this.captureAll()
+  }
+
+  /**
+   * Runs `then` once hald has said which cameras the unit has: at once when it
+   * already has, else on its first report. Core can start before hald's
+   * retained `system` message arrives, and going by both cameras until then
+   * would take a one-camera unit's missing camera for overdue. A hald that
+   * hasn't reported within `systemWaitMs` isn't waited for: `then` runs on
+   * both cameras, as it would have.
+   */
+  private onceCamerasKnown(then: () => void): void {
+    if (this.o.hal.snapshot().system) return then()
+    const done = () => {
+      this.waiting?.()
+      then()
+    }
+    const timer = setTimeout(done, this.o.systemWaitMs ?? 10_000)
+    const unsubscribe = this.o.hal.subscribe((e) => {
+      if (e.type === 'system') done()
+    })
+    this.waiting = () => {
+      clearTimeout(timer)
+      unsubscribe()
+      this.waiting = null
+    }
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.waiting?.()
     for (const cam of [...this.retries.keys()]) this.cancelRetry(cam)
   }
 
-  /** Both cameras now. While running, a camera that fails is retried on its own. */
+  /** Every camera the unit has, now. While running, a camera that fails is retried on its own. */
   async captureAll(): Promise<void> {
-    for (const cam of ['upper', 'lower'] as const) {
-      await this.capture(cam).catch(() => this.retry(cam, 0, 0))
+    const cameras = this.cameras()
+    // Upper first, as always, whatever order hald lists them in.
+    for (const cam of BOTH) {
+      if (cameras.includes(cam)) await this.capture(cam).catch(() => this.retry(cam, 0, 0))
     }
   }
 
   /**
    * Tries `camera` again after the `attempt`th delay. Gives up once the delays
    * would reach the next scheduled still, which tries again anyway. Counted
-   * in timer time rather than by the clock, which can jump at boot.
+   * in timer time rather than by the clock, which can jump at boot. A camera
+   * the unit doesn't have was refused, not failed, so it isn't tried again.
    */
   private retry(camera: Cam, attempt: number, waitedMin: number): void {
     this.cancelRetry(camera)
     const delay = RETRY_DELAYS_MIN[attempt]
     if (!this.timer || delay === undefined || waitedMin + delay >= this.intervalMin) return
+    if (!this.cameras().includes(camera)) return
     this.retries.set(camera, setTimeout(() => {
       this.retries.delete(camera)
       void this.capture(camera).catch(() => this.retry(camera, attempt + 1, waitedMin + delay))
