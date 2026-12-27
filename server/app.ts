@@ -208,7 +208,7 @@ export function createApp({ ctx, staticRoot }: CreateAppOptions) {
       return c.json({ error: (e as Error).message }, 400)
     }
     const name = datasetName(ctx.store.settings.get().unitName, w)
-    return c.body(tarStream(datasetEntries(ctx, w)), 200, { 'content-type': 'application/x-tar', 'content-disposition': `attachment; filename="${name}.tar"` })
+    return c.body(tarStream(datasetEntries(ctx, w, c.req.raw.signal)), 200, { 'content-type': 'application/x-tar', 'content-disposition': `attachment; filename="${name}.tar"` })
   })
 
   // A line per boot from hald, for reading away from the unit. Read-only: nothing in it is secret.

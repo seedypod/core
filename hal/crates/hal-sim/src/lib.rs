@@ -212,6 +212,9 @@ impl SimCamera {
 }
 
 impl Camera for SimCamera {
+    fn restart(&mut self) -> Result<(), DeviceError> {
+        Ok(())
+    }
     fn name(&self) -> &str {
         &self.name
     }

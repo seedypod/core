@@ -1,0 +1,1 @@
+CREATE INDEX `analysis_ts` ON `analysis_results` (`ts`);

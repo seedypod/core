@@ -551,6 +551,12 @@ describe('AnalysisPage', () => {
     const before = parseFloat(box.style.left)
     fireEvent.keyDown(box, { key: 'ArrowRight' })
     expect(parseFloat(box.style.left)).toBeCloseTo(before + 0.5, 1)
+    const cup = box.querySelector<HTMLElement>('[data-cup]') as HTMLElement
+    const left = parseFloat(cup.style.left)
+    fireEvent.keyDown(box, { key: 'ArrowRight', altKey: true })
+    expect(parseFloat(cup.style.left)).toBeGreaterThan(left)
+    fireEvent.keyDown(box, { key: 'ArrowLeft', altKey: true })
+    expect(parseFloat(cup.style.left)).toBeCloseTo(left)
     fireEvent.keyDown(box, { key: 'ArrowDown', shiftKey: true })
     fireEvent.keyDown(box, { key: 'Enter' })
     await act(async () => fireEvent.click(screen.getByText('Save boxes')))

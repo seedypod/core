@@ -4,6 +4,7 @@
  * biometrics.db only if it grows.
  */
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import type { PumpAttempt } from '../store/types'
 import type { RegionCalibration } from '../vision/regions'
 
 export const deviceSettings = sqliteTable('device_settings', {
@@ -91,6 +92,7 @@ export const scheduleRuns = sqliteTable('schedule_runs', {
   /** Idempotency key: `${scheduleId}:${localDate}:${minute}` */
   key: text().notNull().unique(),
   firedAt: text().notNull(),
+  attempt: text({ mode: 'json' }).$type<PumpAttempt>(),
   result: text().notNull(),
 })
 
@@ -127,6 +129,15 @@ export const growCycles = sqliteTable('grow_cycles', {
   /** The day each stage began, JSON { stageId: YYYY-MM-DD }, kept when Advance or Release move the clock. */
   stageStarts: text().notNull().default('{}'),
 })
+
+export const plantEvents = sqliteTable('plant_events', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  plantId: text().notNull(),
+  slot: integer().notNull(),
+  ts: text().notNull(),
+  plant: text().notNull(),
+  detail: text().notNull(),
+}, t => [index('plant_events_slot').on(t.slot, t.id), index('plant_events_plant').on(t.plantId, t.id)])
 
 export const pods = sqliteTable('pods', {
   slot: integer().primaryKey(),
@@ -237,6 +248,7 @@ export const analysisResults = sqliteTable('analysis_results', {
   artifact: text(),
 }, t => [
   uniqueIndex('analysis_results_key').on(t.captureId, t.analyzer, t.version, t.slot, t.metric),
+  index('analysis_ts').on(t.ts),
   index('analysis_results_series').on(t.analyzer, t.metric, t.slot, t.ts),
 ])
 

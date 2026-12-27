@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/system", get(system))
         .route("/state", get(snapshot))
+        .route("/camera/{name}/restart", post(restart_camera))
         .route("/camera/{file}", get(camera))
         .route("/camera/full/{file}", get(camera_full));
     let r = if state.sim.is_some() {
@@ -175,6 +176,33 @@ fn link_headers(damaged: u32, boots: Option<(usize, usize)>) -> HeaderMap {
         }
     }
     headers
+}
+
+async fn restart_camera(
+    State(s): State<AppState>,
+    Path(name): Path<String>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !peer.ip().is_loopback() || headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(cam) = s.cameras.get(&name).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || {
+        let mut camera = cam
+            .try_lock()
+            .map_err(|_| "Camera busy, try again after capture".to_string())?;
+        let _busy = s.captures.begin();
+        camera.restart().map_err(|e| e.to_string())
+    })
+    .await
+    {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(message)) => (StatusCode::SERVICE_UNAVAILABLE, message).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn camera(State(s): State<AppState>, Path(file): Path<String>) -> Response {
@@ -469,6 +497,45 @@ mod tests {
         assert_eq!(st, StatusCode::OK);
         assert!(seen.load(Ordering::SeqCst));
         assert_eq!(captures.mark(), (0, 2));
+    }
+
+    #[tokio::test]
+    async fn restart_only_accepts_known_and_available_cameras() {
+        let (app, _, _) = app();
+        for (name, status) in [
+            ("unknown", StatusCode::NOT_FOUND),
+            ("lower", StatusCode::SERVICE_UNAVAILABLE),
+            ("upper", StatusCode::NO_CONTENT),
+        ] {
+            let request = Request::post(format!("/camera/{name}/restart"))
+                .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                    [127, 0, 0, 1],
+                    1234,
+                ))))
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), status);
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_rejects_remote_and_browser_requests() {
+        let (app, _, _) = app();
+        for ip in [[192, 168, 1, 2], [127, 0, 0, 1]] {
+            let mut req = Request::post("/camera/upper/restart")
+                .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((ip, 1234))));
+            if ip[0] == 127 {
+                req = req.header(header::ORIGIN, "http://example.org");
+            }
+            assert_eq!(
+                app.clone()
+                    .oneshot(req.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
     }
 
     #[tokio::test]

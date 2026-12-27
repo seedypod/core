@@ -161,7 +161,7 @@ export class SimHal implements HalClient {
       if (!wantOn && this.pumpOn) this.endRun('stop', null)
       this.pumpOn = wantOn
       this.pumpRunRemainingS = wantOn ? Math.min(cmd.durationS ?? this.limits.pumpMaxRunS, this.limits.pumpMaxRunS) : null
-      this.pumpSince = this.now()
+      this.pumpSince = this.runStartedAt ?? this.now()
       const state = this.pumpState()
       this.emit({ type: 'actuator', id, state })
       return state
@@ -263,6 +263,10 @@ export class SimHal implements HalClient {
       this.emit({ type: 'alert', alert: cleared })
     }
     this.emit({ type: 'actuator', id: 'pump', state: this.pumpState() })
+  }
+
+  async restartCamera(camera: 'upper' | 'lower'): Promise<void> {
+    void camera
   }
 
   async captureStill(camera: 'upper' | 'lower'): Promise<Uint8Array> {

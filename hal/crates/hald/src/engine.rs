@@ -806,6 +806,7 @@ impl Engine {
                         if !was_running {
                             out.extend(self.end_run(PumpRunEnd::Deadline, now));
                             self.run = Some(RunTrace::new(now));
+                            self.pump_since = now.ts();
                         }
                         self.apply_pump(level, now);
                         self.persisted.last_pump_run = Some(now.ts());

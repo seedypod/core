@@ -37,6 +37,7 @@ export class TankHal implements HalClient {
   private readonly listeners = new Set<(e: HalEvent) => void>()
   private readonly unsubscribe: Unsubscribe[]
   private tank: TankDistances
+  restartCamera?: HalClient['restartCamera']
   captureFull?: HalClient['captureFull']
   damagedFrames?: HalClient['damagedFrames']
   hubBoots?: HalClient['hubBoots']
@@ -50,6 +51,7 @@ export class TankHal implements HalClient {
       }) ?? (() => {}),
     ]
     // Only what the hardware client has: callers ask whether these exist.
+    this.restartCamera = inner.restartCamera?.bind(inner)
     this.captureFull = inner.captureFull?.bind(inner)
     this.damagedFrames = inner.damagedFrames?.bind(inner)
     this.hubBoots = inner.hubBoots?.bind(inner)

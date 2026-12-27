@@ -142,13 +142,17 @@ export interface Catalog {
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
+export function matchPlantName<T extends { name: string }>(plants: readonly T[], query: string) {
+  return plants.find(p => squash(p.name) === squash(query))
+}
+
 export function makeCatalog(custom: readonly Plant[] = []): Catalog {
   const plants = [...PLANTS, ...custom]
   const byId = new Map(plants.map(p => [p.id, p]))
   return {
     plants,
     get: id => byId.get(id),
-    find: query => byId.get(query) ?? plants.find(p => squash(p.name) === squash(query)),
+    find: query => byId.get(query) ?? matchPlantName(plants, query),
     search: (f = {}) => {
       const q = f.q?.toLowerCase().trim()
       return plants.filter(p =>

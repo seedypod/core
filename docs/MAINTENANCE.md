@@ -55,6 +55,42 @@ the end of its life.
 | **Thin seedlings / Check roots / Harvest window** | Grow-cycle reminders from Settings → Grow reminders. | Do the task and dismiss the alert. |
 | **Add nutrients** (`reminder_nutrients`) | Retired: the old fixed weekly timer, replaced by **Feed** above. One left open from before the update clears itself when core starts. | Nothing. In Home Assistant, the **Add nutrients** sensor and its done button now follow **Feed**. |
 
+## Check scheduled watering and light
+
+Open **Status → Watering and light** for the latest twelve scheduled pump
+runs. Each row keeps its original schedule time and shows the requested
+duration and any retries. The unit matches the hardware report by the pump
+start time. A later manual run cannot fill in a missing report.
+
+- **Running** means the hardware reports this pump run is active.
+- **Completed** means the pump reached its timer. The unit does not measure
+  flow at each pod.
+- **Stopped** means the run ended on a stop command. **Fault** shows the
+  reason reported by the hardware.
+- **Retrying** means the scheduler still has a retry queued. **Refused**
+  shows the reason a start failed.
+- **Unconfirmed** means the unit lacks a matching report. This includes
+  older records. Check the unit before deciding whether to water again.
+
+The light line compares the scheduled target with the reported brightness.
+A manual hold or an automation may own the light. Scripts can read both
+summaries at `GET /api/schedules/receipts`.
+
+## Garden activity and plant history
+
+**Status → Garden activity** brings together plant changes, tank work,
+alerts, scheduled watering and recent light and pump changes. Select a plant
+name for its history, then **All activity** to return. Each view shows up to
+100 entries. History starts with changes recorded after the update.
+`GET /api/grow/activity` returns the feed. Pass a plant entry's `plantId` to
+the same endpoint to follow that plant across moves.
+
+On **Plan**, drag a planted pod to another position, or choose **Review**
+under **Suggested moves**. Read the two positions and move the actual yCubes
+before pressing **Record move**. **Cancel** leaves the records alone. A
+plant's history follows its record, while camera images stay with the slot.
+Swapping two draft plants only changes the plan.
+
 ## Health checks
 
 On the Pi:
@@ -188,6 +224,19 @@ Marked photos also make a quick health check. If a photo is torn into bands,
 has a solid green or grey block, or a marker appears in the wrong place, the
 camera's cable is the first thing to reseat. Its image can't be trusted for
 **Analysis**, even though the file looks like a normal photo.
+
+## Restart one camera
+
+If a connected camera stops responding, open **Cameras**, choose **Restart
+camera** on its card and confirm **Restart and capture**. The unit requests
+a USB reset for that video device and checks for a new photo. Wait until a
+capture finishes if the camera is busy. A missing device or hub cannot be
+reset this way.
+
+This requires the updated hardware daemon, its camera device permissions
+and `usbreset` from `usbutils`, installed by `scripts/install-hal`. The
+device selection has been tested with simulated device files. Recovery on
+the physical hub still needs verification.
 
 ## Reseat a camera cable
 

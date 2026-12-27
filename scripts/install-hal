@@ -239,6 +239,11 @@ UNIT
 # Written by seedypod scripts/install-hal: pin camera names when a camera appears.
 ACTION=="add", SUBSYSTEM=="video4linux", SUBSYSTEMS=="usb", ATTR{index}=="0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="seedypod-camera-rules.service"
 RULE
+  # Only USB devices exposing a video control interface, never hubs or controllers.
+  $SUDO tee -a "$CAMERA_SYNC_RULE" >/dev/null <<RULE
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", IMPORT{builtin}="usb_id"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:0e01*:", OWNER="${SERVICE_USER:-seedypod}", MODE="0660"
+RULE
   if [ "$UNIT_CHANGED" -eq 1 ]; then $SUDO systemctl daemon-reload || true; fi
   $SUDO udevadm control --reload || true
   local said
@@ -247,6 +252,7 @@ RULE
   else
     warn "   camera rules not written: $said"
   fi
+  $SUDO udevadm trigger --action=change --subsystem-match=usb --property-match=DEVTYPE=usb_device || true
   # Rules from an earlier install may never have made their links.
   $SUDO udevadm trigger --action=add --subsystem-match=video4linux || true
   if [ -f "$CAMERA_RULES" ]; then
@@ -677,6 +683,9 @@ done
 if [ -n "$BOOT_CONF" ] && ! grep -q '^dtoverlay=pwm' "$BOOT_CONF"; then
   step "enabling hardware PWM on GPIO18 in $BOOT_CONF (reboot required)"
   echo "dtoverlay=pwm,pin=18,func=2" | $SUDO tee -a "$BOOT_CONF" >/dev/null
+fi
+if ! command -v usbreset >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  $SUDO apt-get install -y -q usbutils >/dev/null || note "   (usbutils unavailable; camera restart disabled)"
 fi
 if ! command -v fswebcam >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
   step "installing fswebcam (camera stills)"

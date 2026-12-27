@@ -41,7 +41,7 @@ function sowingMidnight(date: string, timezone: string, now: Date): Date {
 const Stage = z.enum(['germination', 'seedling', 'vegetative', 'harvest', 'ended'])
 const Cycle = z.object({ id: z.string(), startedAt: z.string(), endedAt: z.string().nullable(), stage: Stage, notes: z.string(), issued: z.array(z.string()) })
 const PodStatus = z.enum(['empty', 'seeded', 'growing', 'harvest', 'attention'])
-export const PodOut = z.object({ slot: z.number(), plant: z.string().nullable(), plantedAt: z.string().nullable(), status: PodStatus, notes: z.string(), updatedAt: z.string(), statusSince: z.string().nullable(), lastHarvestAt: z.string().nullable() })
+export const PodOut = z.object({ plantId: z.string().optional(), slot: z.number(), plant: z.string().nullable(), plantedAt: z.string().nullable(), status: PodStatus, notes: z.string(), updatedAt: z.string(), statusSince: z.string().nullable(), lastHarvestAt: z.string().nullable() })
 const Outlook = z.object({
   slot: z.number(),
   plant: z.string().nullable(),
@@ -144,6 +144,30 @@ export const growRouter = router({
       ctx.events.emit({ kind: 'mutation', path: 'grow' })
       return c
     }),
+  activity: publicProcedure
+    .meta({ openapi: { method: 'GET', path: '/grow/activity', tags: ['grow'], summary: 'Recent garden activity or one plant through its moves' } })
+    .input(z.object({ plantId: z.string().min(1).optional() }).optional())
+    .output(z.array(z.object({ ts: z.string(), title: z.string(), detail: z.string(), plantId: z.string().nullable() })))
+    .query(({ ctx, input }) => {
+      const { store } = ctx
+      const plants = store.pods.history(input?.plantId).map(e => ({
+        ts: e.ts, title: `${e.plant} · Pod ${e.slot}`, detail: e.detail, plantId: e.plantId,
+      }))
+      if (input?.plantId) return plants
+      const now = ctx.now?.() ?? new Date()
+      const from = new Date(now.getTime() - 7 * 86400_000).toISOString()
+      const until = new Date(now.getTime() + 1).toISOString()
+      const event = (ts: string, title: string, detail: string) => ({ ts, title, detail, plantId: null })
+      return [
+        ...plants,
+        ...store.tankActions.list({ limit: 30 }).map(a => event(a.ts, 'Tank', [a.kind, a.product, a.note].filter(Boolean).join(' · '))),
+        ...store.alerts.recent(30).map(a => event(a.raisedAt, a.kind.replaceAll('_', ' '), a.detail)),
+        ...store.schedules.recentRuns(20).map(r => event(r.firedAt, 'Scheduled watering', r.attempt?.end?.endedBy ?? r.result)),
+        ...(['light', 'pump'] as const).flatMap(id => store.actuatorEvents.range(id, from, until, 20)
+          .filter(e => e.ts >= from && e.ts < until)
+          .map(e => event(e.ts, id === 'light' ? 'Light' : 'Pump', e.level === null ? 'Reading lost' : e.level ? `${e.level}%` : 'Off'))),
+      ].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 100)
+    }),
   history: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/grow/history', tags: ['grow'] } })
     .output(z.array(Cycle))
@@ -151,7 +175,7 @@ export const growRouter = router({
   pods: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/pods', tags: ['grow'] } })
     .output(z.array(PodOut))
-    .query(({ ctx }) => ctx.store.pods.list()),
+    .query(({ ctx }) => ctx.store.pods.list().map(p => ({ ...p, plantId: ctx.store.pods.origin(p.slot).plantId }))),
   updatePod: publicProcedure
     .meta({ openapi: { method: 'PATCH', path: '/pods/{slot}', tags: ['grow'] } })
     .input(z.object({ slot: z.number().int().min(1).max(60), plant: z.string().nullable().optional(), plantedAt: z.string().nullable().optional(), status: PodStatus.optional(), notes: z.string().optional() }))
@@ -164,7 +188,7 @@ export const growRouter = router({
     }),
   swapPods: publicProcedure
     .meta({ openapi: { method: 'POST', path: '/pods/swap', tags: ['grow'], summary: 'Swap what two pods hold (plant, sow date, status, notes, last cut), after moving their yCubes; camera history stays with each pod position' } })
-    .input(z.object({ a: z.number().int().min(1).max(60), b: z.number().int().min(1).max(60) }))
+    .input(z.object({ reviewed: z.string().optional(), a: z.number().int().min(1).max(60), b: z.number().int().min(1).max(60) }))
     .output(z.array(PodOut))
     .mutation(({ ctx, input }) => {
       const pods = ctx.store.pods.list()
@@ -172,9 +196,12 @@ export const growRouter = router({
       const b = pods.find(p => p.slot === input.b)
       if (!a || !b) throw new TRPCError({ code: 'NOT_FOUND', message: `no pod ${a ? input.b : input.a}` })
       if (a.slot === b.slot) return [a, b]
+      if (input.reviewed && input.reviewed !== JSON.stringify([a, b].map(p => [p.updatedAt, ctx.store.pods.origin(p.slot).plantId]))) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'Pods changed. Refresh and review their positions again.' })
+      }
       const out = swapPodRecords(ctx.store, a.slot, b.slot, (ctx.now ?? (() => new Date()))().toISOString())
       ctx.events.emit({ kind: 'mutation', path: 'pods' })
-      return out
+      return out.map(p => ({ ...p, plantId: ctx.store.pods.origin(p.slot).plantId }))
     }),
   harvest: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/harvest', tags: ['grow'], summary: 'Harvest outlook per planted pod: ready, soon or growing, from leaf cover and any plant profile (ADR-0022)' } })

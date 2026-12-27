@@ -251,7 +251,7 @@ export const plannerRouter = router({
 
   applyPlan: publicProcedure
     .meta({ openapi: { method: 'POST', path: '/plans/{id}/apply', tags: ['planner'], summary: 'Write the plan onto the pods (a nursery plan onto the nursery\'s): wave-1 pods seeded today, or on sownOn for yCubes sown earlier (sprouted in the nursery), later waves noted with their sow date' } })
-    .input(z.object({ id: z.string(), sownOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'sownOn must be a date, YYYY-MM-DD').refine(realDate, 'sownOn is not a real date').optional() }))
+    .input(z.object({ id: z.string(), reviewed: z.string().optional(), sownOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'sownOn must be a date, YYYY-MM-DD').refine(realDate, 'sownOn is not a real date').optional() }))
     .output(z.object({ seeded: z.array(z.number()), scheduled: z.array(z.object({ slot: z.number(), plantName: z.string(), sowOn: z.string() })) }))
     .mutation(({ ctx, input }) => {
       const plan = ctx.store.plans.get(input.id)
@@ -263,6 +263,9 @@ export const plannerRouter = router({
       const sownOn = input.sownOn ?? today
       if (plan.model === 'nursery') return applyToNursery(ctx, plan, sownOn, today)
       const before = ctx.store.pods.list()
+      if (input.reviewed && input.reviewed !== JSON.stringify([plan.updatedAt, before.map(p => [p.updatedAt, ctx.store.pods.origin(p.slot).plantId])])) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'Plan or pods changed. Refresh and review the layout again.' })
+      }
       const podCount = before.length
       const seeded: number[] = []
       const scheduled: { slot: number, plantName: string, sowOn: string }[] = []
@@ -276,33 +279,45 @@ export const plannerRouter = router({
           if (pod) moving.set(id, [...moving.get(id) ?? [], pod])
         }
       }
-      const used = new Set<number>()
-      for (const a of podSchedule(plan.layout, plan.sowing)) {
-        if (a.slot > podCount) continue
-        used.add(a.slot)
-        const from = moving.get(a.plantId)?.shift()
-        const sowOn = a.wave?.sowOn ?? today
-        if (from) {
-          ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: from.plantedAt, status: from.status, notes: `${a.reason}${from.slot === a.slot ? '' : ` (moved from pod ${from.slot})`}` }, now.toISOString())
-          seeded.push(a.slot)
+      ctx.store.pods.transaction(() => {
+        const relocated = new Set<number>()
+        const origins = new Map(before.filter(p => replant && p.status !== 'empty').map(p => [p.slot, ctx.store.pods.origin(p.slot)]))
+        const used = new Set<number>()
+        const placements = podSchedule(plan.layout, plan.sowing).filter(a => a.slot <= podCount)
+          .map(a => ({ a, from: moving.get(a.plantId)?.shift() }))
+        for (const { from } of placements) if (from) relocated.add(from.slot)
+        // Close outgoing histories before their slots acquire a different identity.
+        for (const { a, from } of placements) {
+          const old = before.find(p => p.slot === a.slot)
+          if (old && old.status !== 'empty' && (!from || !relocated.has(a.slot))) {
+            ctx.store.pods.update(a.slot, { status: 'empty', lastHarvestAt: null }, now.toISOString(), relocated.has(a.slot) ? origins.get(a.slot) : undefined)
+          }
         }
-        else if (sowOn <= today) {
-          ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: sownOn, status: 'seeded', notes: a.reason }, now.toISOString())
-          seeded.push(a.slot)
+        for (const { a, from } of placements) {
+          used.add(a.slot)
+          const sowOn = a.wave?.sowOn ?? today
+          if (from) {
+            ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: from.plantedAt, status: from.status, lastHarvestAt: from.lastHarvestAt, notes: `${a.reason}${from.slot === a.slot ? '' : ` (moved from pod ${from.slot})`}` }, now.toISOString(), origins.get(from.slot))
+            seeded.push(a.slot)
+          }
+          else if (sowOn <= today) {
+            ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: sownOn, status: 'seeded', notes: a.reason }, now.toISOString())
+            seeded.push(a.slot)
+          }
+          else {
+            ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: null, status: 'empty', notes: `planned: sow ${a.plantName} on ${sowOn}` }, now.toISOString())
+            scheduled.push({ slot: a.slot, plantName: a.plantName, sowOn })
+          }
         }
-        else {
-          ctx.store.pods.update(a.slot, { plant: a.plantName, plantedAt: null, status: 'empty', notes: `planned: sow ${a.plantName} on ${sowOn}` }, now.toISOString())
-          scheduled.push({ slot: a.slot, plantName: a.plantName, sowOn })
+        // What a replant doesn't place is empty now: it was moved, or isn't in the plan.
+        if (replant) {
+          for (const p of before) {
+            if (!used.has(p.slot) && p.status !== 'empty') ctx.store.pods.update(p.slot, { plant: null, plantedAt: null, status: 'empty', notes: '' }, now.toISOString(), relocated.has(p.slot) ? origins.get(p.slot) : undefined)
+          }
         }
-      }
-      // What a replant doesn't place is empty now: it was moved, or isn't in the plan.
-      if (replant) {
-        for (const p of before) {
-          if (!used.has(p.slot) && p.status !== 'empty') ctx.store.pods.update(p.slot, { plant: null, plantedAt: null, status: 'empty', notes: '' }, now.toISOString())
-        }
-      }
-      ctx.store.plans.markApplied(plan.id, now.toISOString())
-      if (!ctx.store.grow.current()) ctx.store.grow.start(now.toISOString(), plan.name)
+        ctx.store.plans.markApplied(plan.id, now.toISOString())
+        if (!ctx.store.grow.current()) ctx.store.grow.start(now.toISOString(), plan.name)
+      })
       ctx.events.emit({ kind: 'mutation', path: 'pods' })
       ctx.events.emit({ kind: 'mutation', path: 'grow' })
       return { seeded, scheduled }

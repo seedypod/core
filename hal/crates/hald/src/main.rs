@@ -423,7 +423,12 @@ async fn main() -> anyhow::Result<()> {
             let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
             info!(bind = %cfg.http_bind, "HTTP listening");
             tokio::spawn(async move {
-                if let Err(e) = axum::serve(listener, http::router(http_state)).await {
+                if let Err(e) = axum::serve(
+                    listener,
+                    http::router(http_state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                {
                     warn!(%e, "HTTP server stopped");
                 }
             });

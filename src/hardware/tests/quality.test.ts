@@ -15,4 +15,12 @@ describe('QualityTracker', () => {
     expect(q.get(QUALITY_WINDOW_MS + 500).water_level_pct).toEqual({ flaky: 2, total: 2, lastGood: r(60, 'good') })
     expect(q.get(3 * QUALITY_WINDOW_MS).water_level_pct).toEqual({ flaky: 0, total: 0, lastGood: r(60, 'good') })
   })
+
+  it('counts a suspect reading at exactly one hour and drops it a millisecond later', () => {
+    const q = new QualityTracker()
+    q.record('ec', r(3, 'suspect'), 0)
+    q.record('ec', r(2, 'good'), 3_600_000)
+    expect(q.get(3_600_000).ec).toEqual({ flaky: 1, total: 2, lastGood: r(2, 'good') })
+    expect(q.get(3_600_001).ec).toEqual({ flaky: 0, total: 1, lastGood: r(2, 'good') })
+  })
 })

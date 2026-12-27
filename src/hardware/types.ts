@@ -49,6 +49,7 @@ export interface HalClient {
    * reports. Nothing here can turn the guard off.
    */
   setPumpGuard(cmd: PumpGuardCommand): Promise<Limits>
+  restartCamera?(camera: 'upper' | 'lower'): Promise<void>
   captureStill(camera: 'upper' | 'lower'): Promise<Uint8Array>
   /**
    * A still at the sensor's full size (2592×1944), where the yCube dot codes

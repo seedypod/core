@@ -64,9 +64,15 @@ function useCamera(camera: Cam) {
       void utils.alerts.invalidate()
     },
   })
+  const restart = trpc.camera.restart.useMutation({
+    onSettled: () => {
+      void utils.camera.invalidate()
+      void utils.alerts.invalidate()
+    },
+  })
   const frames = useMemo(() => [...(list.data ?? [])].reverse(), [list.data]) // oldest → newest for the scrubber
   const local = capture.isError ? { ts: new Date(capture.submittedAt).toISOString(), message: capture.error.message } : null
-  return { camera, frames, capture, local }
+  return { camera, frames, capture, restart, local }
 }
 
 /**
@@ -85,7 +91,7 @@ export function CamerasPage() {
   const has = system.data?.system?.caps.cameras
   const cams = [upper, lower].filter(c => !has || has.includes(c.camera))
   const recent = cams.flatMap(c => c.frames).filter(f => now - Date.parse(f.ts) <= 2 * DAY).length
-  const busy = cams.some(c => c.capture.isPending)
+  const busy = cams.some(c => c.capture.isPending || c.restart.isPending)
   /** One after the other, carrying on past a failure. */
   const captureAll = () => {
     const [first, ...rest] = cams
@@ -129,6 +135,7 @@ export function CamerasPage() {
             failure={cameraFailure(c.camera, c.frames.at(-1), alerts.data ?? [], c.local)}
             now={now}
             pending={c.capture.isPending}
+            restart={c.restart}
             onCapture={() => c.capture.mutate({ camera: c.camera })}
           />
         ))}
@@ -144,7 +151,8 @@ export function CamerasPage() {
   )
 }
 
-function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
+function CameraCard({ camera, frames, failure, now, pending, restart, onCapture }: {
+  restart: ReturnType<typeof useCamera>['restart']
   camera: Cam
   frames: Frame[]
   failure: CameraFailure | null
@@ -155,6 +163,7 @@ function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
   const stills = useMemo(() => frames.map(f => ({ id: f.id, src: srcOf(f) })), [frames])
   const player = useTimelapse(stills)
   const idx = player.index
+  const [confirm, setConfirm] = useState(false)
   const [zoom, setZoom] = useState(false)
   // A still taller than it is wide, from a camera hal.toml turns (`rotate`), is shown whole. The frame would crop nearly half of it.
   const [upright, setUpright] = useState(false)
@@ -200,9 +209,29 @@ function CameraCard({ camera, frames, failure, now, pending, onCapture }: {
               ? <span className="font-mono text-[11px] text-pod-attention">{`capture failed · ${timeAgo(failure.ts, now)}`}</span>
               : <span className="font-mono text-[11px] text-fg-3">{frame ? `${fmtStamp(frame.ts)} · ${timeAgo(frame.ts, now)}` : 'no frames yet'}</span>}
           </div>
-          <Button className="px-3 py-1.5" disabled={pending} onClick={onCapture}>{pending ? 'Capturing…' : failure ? 'Retry' : 'Capture now'}</Button>
+          <Button className="px-3 py-1.5" disabled={pending || restart.isPending} onClick={onCapture}>{pending ? 'Capturing…' : failure ? 'Retry' : 'Capture now'}</Button>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" disabled={pending || restart.isPending} className="text-link hover:underline" onClick={() => setConfirm(true)}>
+            {restart.isPending ? 'Restarting…' : 'Restart camera'}
+          </button>
+          {restart.error && <span role="alert" className="text-pod-attention">{restart.error.message}</span>}
+          {restart.isSuccess && <span role="status">Restart verified with a new frame.</span>}
+        </div>
+        <Modal open={confirm} onClose={() => setConfirm(false)} title={`Restart ${camera} camera?`}>
+          <p className="mb-4 text-sm">Reset this USB camera and take a test photo. The other camera stays connected.</p>
+          <div className="flex gap-2">
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button onClick={() => {
+              setConfirm(false)
+              restart.mutate({ camera })
+            }}
+            >
+              Restart and capture
+            </Button>
+          </div>
+        </Modal>
         {(frames.length > 0 || failure) && (
           <div className="flex flex-col gap-1.5">
             <div className="relative flex h-5 items-end gap-[3px]">

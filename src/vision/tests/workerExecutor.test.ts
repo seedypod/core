@@ -49,6 +49,28 @@ describe('worker executor', () => {
     }
   }, 20_000)
 
+  it('releases queued jobs on timeout and restarts with the latest configuration', async () => {
+    const source = `
+      import { parentPort, workerData } from 'node:worker_threads'
+      parentPort.on('message', ({ id }) => {
+        if (workerData.learned[0]?.id === 'replacement') parentPort.postMessage({ id, out: [] })
+      })
+    `
+    const w = createWorkerExecutor(new URL(`data:text/javascript,${encodeURIComponent(source)}`), undefined, [], 1000)
+    const job = { bytes: new Uint8Array(1), camera: 'upper' as const, analyzers: [], opts: { artifacts: false } }
+    try {
+      const results = Promise.allSettled([w.run(job), w.run(job)])
+      w.configure([{ id: 'replacement', label: 'New model', text: null }])
+      for (const result of await results) {
+        expect(result).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringContaining('timed out') }) })
+      }
+      await expect(w.run(job)).resolves.toEqual([])
+    }
+    finally {
+      await w.close()
+    }
+  })
+
   it('fails in-flight jobs when the worker cannot start', async () => {
     const broken = createWorkerExecutor(new URL('./does-not-exist.js', import.meta.url))
     await expect(broken.run({ bytes: jpeg(10, 10, false), camera: 'upper', analyzers: [], opts: { artifacts: false } })).rejects.toThrow()

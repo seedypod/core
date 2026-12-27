@@ -123,6 +123,7 @@ export function createCore(o: CoreOptions): Core {
   const recorder = new Recorder({ store: o.store, events, now: o.now })
   const retention = new TelemetryRetention({ store: o.store, now: o.now })
   const scheduler = new Scheduler({ store: o.store, hal: o.hal, events, light, now: o.now, clockTrusted: o.clockTrusted, autoHours: () => autoLight(o.store) })
+  ctx.retrying = key => scheduler.retrying(key)
   const grow = new GrowEngine({ store: o.store, events, now: o.now })
   const care = new CareEngine({ store: o.store, hal: o.hal, events, now: o.now })
   const topOffs = new TopOffWatch({ store: o.store, events, now: o.now })

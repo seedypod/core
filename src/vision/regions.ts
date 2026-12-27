@@ -77,7 +77,7 @@ const round4 = (n: number) => Math.round(n * 10_000) / 10_000
 export function clampRegion(r: Rect): Rect {
   const w = round4(Math.min(1, Math.max(MIN_SIDE, r.w)))
   const h = round4(Math.min(1, Math.max(MIN_SIDE, r.h)))
-  return { x: round4(Math.min(1 - w, Math.max(0, r.x))), y: round4(Math.min(1 - h, Math.max(0, r.y))), w, h }
+  return { ...(r.cup && { cup: r.cup }), x: round4(Math.min(1 - w, Math.max(0, r.x))), y: round4(Math.min(1 - h, Math.max(0, r.y))), w, h }
 }
 
 /** The measured boxes, per camera. */
@@ -110,7 +110,7 @@ export function podRegions(camera: Camera, calibration?: RegionCalibration | nul
 /** Boxes in pixels for a frame of this size. */
 export function toPixels(regions: PodRegions, width: number, height: number): Record<number, Rect> {
   const out: Record<number, Rect> = {}
-  for (const [slot, r] of Object.entries(regions)) out[Number(slot)] = { x: r.x * width, y: r.y * height, w: r.w * width, h: r.h * height }
+  for (const [slot, r] of Object.entries(regions)) out[Number(slot)] = { ...r, x: r.x * width, y: r.y * height, w: r.w * width, h: r.h * height }
   return out
 }
 

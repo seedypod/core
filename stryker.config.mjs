@@ -1,4 +1,8 @@
 // @ts-check
+// CI selects one area at a time. Manual scopes keep the same exclusions.
+export const areas = ['server', 'mcp', 'hardware', 'lib', 'scheduler', 'grow', 'control', 'notify', 'autopilot']
+const scope = process.env.MUTATION_SCOPE || areas.map(area => `src/${area}/**/*.ts`).join(',')
+
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   packageManager: 'pnpm',
@@ -8,14 +12,12 @@ export default {
   checkers: ['typescript'],
   tsconfigFile: 'tsconfig.json',
   coverageAnalysis: 'perTest',
+  ignorePatterns: ['/coverage', '/test-results', '/hal/target', '/web/dist', '/server/dist', '/data'],
+  ignoreStatic: true,
+  concurrency: 4,
+  timeoutMS: 15000,
   mutate: [
-    'src/server/**/*.ts',
-    'src/mcp/**/*.ts',
-    'src/hardware/**/*.ts',
-    'src/lib/**/*.ts',
-    'src/scheduler/**/*.ts',
-    'src/grow/**/*.ts',
-    'src/alerts/**/*.ts',
+    ...scope.split(','),
     '!src/**/tests/**',
     '!src/**/*.test.ts',
     '!src/**/*.d.ts',

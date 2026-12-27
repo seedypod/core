@@ -14,14 +14,14 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, ...rest }: { children: unknown, to: string }) => <a href={to} {...rest}>{children as string}</a>,
 }))
 vi.mock('@/src/utils/trpc', () => {
-  const key = (path: string, input?: { sensor?: string }) => (input?.sensor ? `${path}:${input.sensor}` : path)
+  const key = (path: string, input?: { sensor?: string, plantId?: string }) => (input?.sensor ? `${path}:${input.sensor}` : input?.plantId ? `${path}:${input.plantId}` : path)
   const calls = (path: string): unknown => new Proxy(() => undefined, {
     get: (_, k: string) => calls(path ? `${path}.${k}` : k),
     apply: () => ({ path }),
   })
   const node = (path: string): unknown => new Proxy({}, {
     get: (_, k: string) => {
-      if (k === 'useQuery') return (input?: { sensor?: string }) => ({ data: data.get(key(path, input)) })
+      if (k === 'useQuery') return (input?: { sensor?: string, plantId?: string }) => ({ data: data.get(key(path, input)) })
       if (k === 'useSubscription') return (_i: unknown, opts: { onData: (e: unknown) => void }) => (sub.onData = opts.onData)
       if (k === 'useMutation') return (opts?: { onSuccess?: () => void }) => ({ isPending: false, mutate: (i: unknown) => {
         mutate(path, i)
@@ -437,5 +437,33 @@ describe('check helpers', () => {
     expect(worstState([{ state: 'ok' }, { state: 'down' }, { state: 'stalled' }])).toBe('down')
     expect(checkSummary([])).toBeNull()
     expect(checkSummary([{ state: 'ok' }, { state: 'idle' }, { state: 'down' }])).toEqual({ passing: 2, total: 3 })
+  })
+})
+
+describe('garden and device history', () => {
+  it('follows a plant across moves and returns to the garden feed', () => {
+    data.set('grow.activity:b1', [{ title: 'Basil', plantId: 'b1', detail: 'Sown', ts: at(10) }])
+    data.set('grow.activity', [{ title: 'Basil', plantId: 'b1', detail: 'Moved to pod 4', ts: at(12) }])
+    page()
+    fireEvent.click(screen.getByRole('button', { name: /Basil/ }))
+    expect(screen.getByText('Plant history')).toBeTruthy()
+    expect(screen.getByText('Sown')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'All activity' }))
+    expect(screen.getByText('Garden activity')).toBeTruthy()
+    expect(screen.getByText('Moved to pod 4')).toBeTruthy()
+  })
+
+  it('distinguishes requested and observed watering times and light levels', () => {
+    data.set('schedules.receipts', {
+      light: { actual: 45, target: 60, source: 'manual' },
+      pump: [
+        { key: 'a', firedAt: at(8), durationS: 90, tries: 2, startedAt: at(8), endedAt: at(8, 1), result: 'ok', status: 'fault', fault: 'low water' },
+        { key: 'b', firedAt: at(9), tries: 1, result: 'refused: cooldown', status: 'refused' },
+      ],
+    })
+    page()
+    expect(screen.getByText(/45% observed.*60% scheduled.*manual/)).toBeTruthy()
+    expect(screen.getByText(/90s requested.*Try 2.*fault.*60s observed.*low water/)).toBeTruthy()
+    expect(screen.getByText(/refused.*cooldown/)).toBeTruthy()
   })
 })

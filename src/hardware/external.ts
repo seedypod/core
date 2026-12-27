@@ -49,6 +49,7 @@ export class ExternalHal implements HalClient {
   /** Quantities a source has posted since core started, so calibrating one is answered here. */
   private readonly posted = new Set<SensorId>()
   private readonly unsubscribe: Unsubscribe
+  restartCamera?: HalClient['restartCamera']
   captureFull?: HalClient['captureFull']
   damagedFrames?: HalClient['damagedFrames']
   hubBoots?: HalClient['hubBoots']
@@ -56,6 +57,7 @@ export class ExternalHal implements HalClient {
   constructor(private readonly inner: HalClient, private readonly o: ExternalHalOptions = {}) {
     this.unsubscribe = inner.subscribe(e => this.onInner(e))
     // Only what the hardware client has: callers ask whether these exist.
+    this.restartCamera = inner.restartCamera?.bind(inner)
     this.captureFull = inner.captureFull?.bind(inner)
     this.damagedFrames = inner.damagedFrames?.bind(inner)
     this.hubBoots = inner.hubBoots?.bind(inner)

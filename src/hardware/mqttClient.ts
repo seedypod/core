@@ -169,6 +169,12 @@ export class MqttHalClient implements HalClient {
     this.o.mqtt.publish(topics.alertAck(this.u, kind), '{}', { qos: 1 })
   }
 
+  async restartCamera(camera: 'upper' | 'lower'): Promise<void> {
+    const res = await this.fetchImpl(`${this.o.httpBase}/camera/${camera}/restart`, { method: 'POST', signal: AbortSignal.timeout(15_000) })
+    if (res.status === 404) throw new Error('Camera unavailable or hald needs updating')
+    if (!res.ok) throw new Error((await res.text()).trim() || `Camera reset failed (HTTP ${res.status})`)
+  }
+
   async captureStill(camera: 'upper' | 'lower'): Promise<Uint8Array> {
     // First: if hald can't be reached, the last still's count mustn't count again.
     this.damaged.set(camera, 0)

@@ -90,6 +90,8 @@ jobs:
           use_oidc: true
           use_pypi: true
           fail_ci_if_error: false
+          disable_search: true
+          files: coverage/lcov.info
           flags: javascript
 
       - name: Upload test results to Codecov
@@ -100,6 +102,7 @@ jobs:
           use_oidc: true
           use_pypi: true
           fail_ci_if_error: false
+          disable_search: true
           files: test-results/junit.xml
           flags: javascript
 

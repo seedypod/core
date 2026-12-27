@@ -169,6 +169,35 @@ export const schedulesRouter = router({
     .input(LightSpec)
     .output(z.array(z.object({ minute: z.number(), level: z.number().nullable() })))
     .query(({ input }) => Array.from({ length: 96 }, (_, i) => ({ minute: i * 15, level: lightLevelAt(input, i * 15) }))),
+  receipts: publicProcedure
+    .meta({ openapi: { method: 'GET', path: '/schedules/receipts', tags: ['schedules'], summary: 'Scheduled pump runs and reported light state' } })
+    .output(z.object({
+      pump: z.array(z.object({
+        key: z.string(), firedAt: z.string(), result: z.string(), tries: z.number(), durationS: z.number().nullable(),
+        startedAt: z.string().nullable(), endedAt: z.string().nullable(), fault: z.string().nullable(),
+        status: z.enum(['unconfirmed', 'retrying', 'refused', 'running', 'completed', 'stopped', 'fault']),
+      })),
+      light: z.object({ target: z.number().nullable(), actual: z.number().nullable(), source: z.string().nullable(), since: z.string().nullable() }),
+    }))
+    .query(({ ctx }) => {
+      const snap = ctx.hal.snapshot()
+      const observed = snap.online ? snap.actuators.light : null
+      const owner = ctx.light.status()
+      const pump = ctx.store.schedules.recentRuns(12).map(({ key, firedAt, result, attempt }) => {
+        const end = attempt?.end
+        const startedAt = attempt?.startedAt ?? null
+        const running = snap.online && snap.actuators.pump?.on && snap.actuators.pump.since === startedAt
+        const status = end
+          ? ({ deadline: 'completed', stop: 'stopped', fault: 'fault' } as const)[end.endedBy]
+          : ctx.retrying?.(key)
+            ? 'retrying' as const
+            : result.startsWith('refused:')
+              ? 'refused' as const
+              : running ? 'running' as const : 'unconfirmed' as const
+        return { key, firedAt, result, status, startedAt, tries: attempt?.tries ?? 1, durationS: attempt?.durationS ?? null, endedAt: end?.endedAt ?? null, fault: end?.fault ?? null }
+      })
+      return { pump, light: { target: owner.schedule, actual: observed ? observed.on ? observed.level : 0 : null, source: owner.source, since: observed?.since ?? null } }
+    }),
   recentRuns: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/schedules/runs', tags: ['schedules'] } })
     .output(z.array(z.object({ scheduleId: z.string(), key: z.string(), firedAt: z.string(), result: z.string() })))

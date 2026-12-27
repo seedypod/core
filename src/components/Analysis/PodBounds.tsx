@@ -10,7 +10,11 @@ const at = (n: number) => `${n * 100}%`
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 /** Move a box, or resize it from its bottom-right corner, by a fraction of the frame, keeping it inside. */
-export function nudge(r: Rect, mode: 'move' | 'size', dx: number, dy: number): Rect {
+export function nudge(r: Rect, mode: 'cup' | 'move' | 'size', dx: number, dy: number): Rect {
+  if (mode === 'cup') {
+    const within = (v: number) => Math.min(2 / 3, Math.max(0, v))
+    return { ...r, cup: { x: within((r.cup?.x ?? 1 / 3) + dx / r.w), y: within((r.cup?.y ?? 1 / 3) + dy / r.h) } }
+  }
   if (mode === 'move') return clampRegion({ ...r, x: r.x + dx, y: r.y + dy })
   return clampRegion({ ...r, w: Math.min(1 - r.x, r.w + dx), h: Math.min(1 - r.y, r.h + dy) })
 }
@@ -39,7 +43,7 @@ export function SuggestedBoxes({ boxes, onAccept }: { boxes: PodRegions, onAccep
   )
 }
 
-interface Drag { slot: number, mode: 'move' | 'size', x0: number, y0: number, start: Rect, width: number, height: number }
+interface Drag { slot: number, mode: 'cup' | 'move' | 'size', x0: number, y0: number, start: Rect, width: number, height: number }
 
 /**
  * The box each pod is scored on, and the dashed middle third a plant must grow
@@ -90,7 +94,7 @@ export function PodBounds({ boxes, label, onChange, onRemove, active = null, onH
     const box = boxes[slot]
     if (!arrow || !box) return
     e.preventDefault()
-    onChange?.(slot, nudge(box, e.shiftKey ? 'size' : 'move', arrow[0] * STEP, arrow[1] * STEP))
+    onChange?.(slot, nudge(box, e.altKey ? 'cup' : e.shiftKey ? 'size' : 'move', arrow[0] * STEP, arrow[1] * STEP))
   }
 
   return (
@@ -100,7 +104,7 @@ export function PodBounds({ boxes, label, onChange, onRemove, active = null, onH
         const v = label?.(s)
         const place = { left: at(r.x), top: at(r.y), width: at(r.w), height: at(r.h) }
         const tag = <span className="absolute left-0 top-0 rounded-br-[4px] bg-pod-ready px-1 font-mono text-[10px] leading-[14px] text-inverse">{v ? `${slot} · ${v}` : slot}</span>
-        const core = <span className="absolute inset-[33.333%] border border-dashed border-pod-ready/80" />
+        const core = <span data-cup={slot} className="absolute size-1/3 cursor-crosshair border border-dashed border-pod-ready" style={{ left: at(r.cup?.x ?? 1 / 3), top: at(r.cup?.y ?? 1 / 3) }} onPointerDown={editing ? start(s, 'cup') : undefined} />
         return editing
           ? (
               <div
@@ -119,8 +123,8 @@ export function PodBounds({ boxes, label, onChange, onRemove, active = null, onH
                 onBlur={() => onSelect?.(null)}
                 onKeyDown={key(s)}
               >
-                {core}
                 {tag}
+                {core}
                 <span data-handle={slot} aria-hidden className="absolute -bottom-2 -right-2 size-4 cursor-nwse-resize rounded-[3px] border border-inverse bg-pod-ready" onPointerDown={start(s, 'size')} />
                 {onRemove && (
                   <button

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SavedPlan } from '../planSummary'
+import { physicalChanges, type SavedPlan } from '../planSummary'
 import { SavedPlans, UNDO_MS } from '../SavedPlans'
 
 const ids = ['basil', 'italian-parsley', 'chives', 'catnip', 'cilantro', 'green-bok-choy', 'kale', 'kale-lacinato', 'perpetual-spinach']
@@ -53,6 +53,37 @@ describe('SavedPlans', () => {
     expect(screen.getByText('editing')).toBeTruthy()
   })
 
+  it('blocks a reviewed plan when a plant changes and sends the revision after review', () => {
+    const p = props()
+    const pods = [{ slot: 1, plant: 'Basil', status: 'growing', plantId: 'b1', updatedAt: 't' }]
+    const { rerender } = render(<SavedPlans {...p} pods={pods} />)
+    const apply = () => fireEvent.click(screen.getAllByRole('button', { name: 'Apply to tower' }).slice(-1)[0] as HTMLElement)
+    apply()
+    rerender(<SavedPlans {...p} pods={[{ ...pods[0] as typeof pods[number], plantId: 'b2' }]} />)
+    expect(screen.getByRole('alert').textContent).toMatch(/Pods changed/)
+    apply()
+    expect(p.onApply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Cancel'))
+    apply()
+    apply()
+    expect(p.onApply).toHaveBeenCalledWith('order', JSON.stringify([order.updatedAt, [['t', 'b2']]]))
+  })
+
+  it('reviews moves and removals before applying a replant', () => {
+    const p = props()
+    const plan = { ...order, layout: { ...order.layout, overrides: { replant: true } } }
+    const pods = Array.from({ length: 30 }, (_, i) => ({ slot: i + 1, plant: i < 2 ? 'Basil' : null, status: i < 2 ? 'growing' : 'empty' }))
+    render(<SavedPlans {...p} plans={[plan]} pods={pods} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to tower' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/2 pods marked seeded today/)).toBeTruthy()
+    expect(dialog.getByText(/1 pod kept for a later wave/)).toBeTruthy()
+    expect(dialog.getByText('Basil · Pod 1 → 25')).toBeTruthy()
+    expect(dialog.getByText('Pod 2 · Remove Basil')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(p.onApply).not.toHaveBeenCalled()
+  })
+
   it('says what applying does before it applies', () => {
     const p = props()
     render(<SavedPlans {...p} />)
@@ -98,4 +129,12 @@ describe('SavedPlans', () => {
     render(<SavedPlans {...props()} plans={[]} />)
     expect(screen.getByText(/Pick plants above, then save a plan/)).toBeTruthy()
   })
+})
+
+it('only lists existing plants affected by the plan', () => {
+  const pods = Array.from({ length: 30 }, (_, i) => ({ slot: i + 1, plant: i === 24 ? 'basil' : null, status: i === 24 || i === 0 ? 'growing' : 'empty' }))
+  expect(physicalChanges(order, pods, catalog)).toEqual(['Pod 25 · basil → basil (replace record)'])
+  expect(physicalChanges({ ...order, model: 'nursery' }, pods, catalog)).toEqual([])
+  const replant = { ...order, layout: { ...order.layout, overrides: { replant: true } } }
+  expect(physicalChanges(replant, pods, catalog)).toEqual(['Pod 1 · Remove Unnamed plant'])
 })
