@@ -327,15 +327,15 @@ describe('scenes sized by their data', () => {
   })
 })
 
-describe('the tank\'s pH lane', () => {
-  // The target's band is the one plane as wide as the chart.
-  const band = () => {
+describe('the tank\'s chemistry lanes', () => {
+  // Each target band is as wide as the chart.
+  const band = (index = 0) => {
     const found: THREE.Mesh[] = []
     sceneOf().scene.traverse((o) => {
       if (o instanceof THREE.Mesh && (o.geometry as THREE.PlaneGeometry).parameters?.width === 6.6) found.push(o)
     })
-    expect(found).toHaveLength(1)
-    return found[0] as THREE.Mesh
+    expect(found).toHaveLength(2)
+    return found[index] as THREE.Mesh
   }
   const labels = () => {
     let n = 0
@@ -366,6 +366,22 @@ describe('the tank\'s pH lane', () => {
     advance(200, 10)
     expect(band().visible).toBe(false)
     expect(labels()).toBe(without)
+    viz.dispose()
+  })
+
+  it('places EC below pH, then moves it up when only EC is available', () => {
+    const viz = createTankViz(sized(900, 2.4), env)
+    const ec: TankData['ec'] = { values: [0.6, 0.5], band: [0.375, 0.625], off: false, label: 'EC 1.81 mS/cm', short: 'EC 1.81' }
+    viz.setData({ ...TANK, ec })
+    advance(16)
+    advance(200, 10)
+    expect(band(1).visible).toBe(true)
+    expect(band(1).position.y).toBeLessThan(band().position.y)
+    expect(viz.spot?.(2)).toBeTruthy()
+    viz.setData({ ...TANK, ph: null, ec })
+    advance(200, 10)
+    expect(viz.spot?.(1)).toBeNull()
+    expect(band(1).position.y).toBeCloseTo(-1.45 + 0.3)
     viz.dispose()
   })
 

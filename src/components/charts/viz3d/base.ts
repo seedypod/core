@@ -38,7 +38,7 @@ export interface PickHooks {
   moved: () => void
 }
 
-export type Ink = Tone | 'skeleton' | 'grid' | 'fg1' | 'fg2' | 'fg3' | 'tank' | 'reserve' | 'edge' | 'stub' | 'ph'
+export type Ink = Tone | 'skeleton' | 'grid' | 'fg1' | 'fg2' | 'fg3' | 'tank' | 'reserve' | 'edge' | 'stub' | 'ph' | 'ec'
 
 /** Each ink's token in web/src/globals.css, and the design's colour if the token is missing. */
 const TOKENS: Record<Ink, [string, string]> = {
@@ -57,6 +57,7 @@ const TOKENS: Record<Ink, [string, string]> = {
   reserve: ['--tank-reserve', '#b39a62'],
   edge: ['--viz-edge', '#5a5446'],
   stub: ['--viz-stub', '#4a4638'],
+  ec: ['--chart-phv', '#b294e6'],
   ph: ['--chart-ph', '#e8877a'],
 }
 

@@ -233,6 +233,7 @@ describe('SensorsPage', () => {
     expect(screen.getByText('3 devices · 4 readings · 1 not found')).toBeTruthy()
     expect(screen.getByText('from Tank box')).toBeTruthy()
     expect(screen.getByTestId('trend-ec-value').textContent).toBe('1.42 mS/cm')
+    expect(screen.queryByRole('region', { name: 'Water quality over time' })).toBeNull()
     expect(screen.queryByText('Water temperature')).toBeNull()
     expect(screen.queryByText('from Other box')).toBeNull()
     expect(screen.getByText('EZO-PH')).toBeTruthy()
@@ -244,39 +245,14 @@ describe('SensorsPage', () => {
     expect(q.external.calls.at(-1)).toEqual([undefined, { refetchInterval: 30_000 }])
   })
 
-  it('charts an external source\'s pH and EC over time with the light and pump behind them, and nothing without a source', () => {
-    render(<SensorsPage />)
-    // The unit's own pH probe and no source: nothing new.
-    expect(screen.queryByRole('region', { name: 'Water quality over time' })).toBeNull()
-    expect(q.events.calls).toEqual([])
-    cleanup()
-    q.external.data = [
-      // Revoked and quiet: its history is still its history.
-      { ...source, id: 1, sensors: ['ec', 'water_temp'], revokedAt: '2026-10-30T10:00:00Z' },
-      // The unit's own pH probe wins, so pH isn't this source's to chart.
-      { ...source, id: 2, name: 'Other box', sensors: ['ph'] },
-    ]
-    render(<SensorsPage />)
-    const chart = within(screen.getByRole('region', { name: 'Water quality over time' }))
-    expect(chart.getByTestId('quality-ec')).toBeTruthy()
-    expect(chart.queryByTestId('quality-ph')).toBeNull()
-    expect(chart.getByLabelText('Shading').textContent).toBe('Light on')
-    expect(chart.getAllByTestId('chart-span')).toHaveLength(1)
-    // The page's range drives it, with the tiles.
-    expect(q.events.calls.at(-1)).toEqual({ hours: 24 })
-    fireEvent.click(screen.getByRole('tab', { name: '7d' }))
-    expect(q.events.calls.at(-1)).toEqual({ hours: 168 })
-  })
-
-  it('keeps the range picker for a source\'s chart when nothing on the unit is reading', () => {
+  it('leaves detailed water history on Water and hides the range picker without live tiles', () => {
     q.devices.data = { sensors: [], addable: [ph, ec] }
     q.latest.data = {}
     q.external.data = [{ ...source, sensors: ['ph', 'ec'], lastPostAt: '2026-10-29T08:00:00Z' }]
     render(<SensorsPage />)
-    expect(screen.getByRole('tablist', { name: 'History range' })).toBeTruthy()
-    const chart = within(screen.getByRole('region', { name: 'Water quality over time' }))
-    expect(chart.getByTestId('quality-ph')).toBeTruthy()
-    expect(chart.getByTestId('quality-ec')).toBeTruthy()
+    expect(screen.queryByRole('tablist', { name: 'History range' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Water quality over time' })).toBeNull()
+    expect(q.events.calls).toEqual([])
   })
 
   it('holds external tiles back until the unit\'s own devices are known', () => {
