@@ -9,7 +9,7 @@ import { SegmentedControl } from '@/src/components/ds/forms'
 import { fmtClock, fmtDate, fmtTime } from '@/src/components/charts/format'
 import { bin } from '@/src/components/charts/TimeChart'
 import { Chart3D, ChartNote, LoadingLine, Pending, staleSince, vizStatus } from '@/src/components/charts/viz3d/Chart3D'
-import { tankData, type TankMarks } from '@/src/components/charts/viz3d/shape'
+import { chemistryLane, tankData, type TankMarks } from '@/src/components/charts/viz3d/shape'
 import { hasWebGL } from '@/src/components/Grow/TowerView'
 import type { DryGuard, Reading, SensorId } from '@/src/hardware/contract'
 import { PH_RANGE } from '@/src/care/knowledge'
@@ -50,6 +50,13 @@ export function WaterPage() {
   const library = trpc.schedules.library.list.useQuery()
   const [dur, setDur] = useState<typeof DURATIONS[number]['value']>('300')
   const [hours, setHours] = useState<Hours>('168')
+  const [qualityOpen, setQualityOpen] = useState(false)
+  const openQuality = () => {
+    setQualityOpen(true)
+    const toggle = document.getElementById('water-quality-toggle')
+    toggle?.focus({ preventScroll: true })
+    toggle?.scrollIntoView?.({ block: 'start' })
+  }
   const grow = trpc.grow.current.useQuery()
   const pods = trpc.grow.pods.useQuery()
   // The tank in 3D heads the page; without WebGL the flat meter and the history chart below stand in.
@@ -59,6 +66,7 @@ export function WaterPage() {
   // An hour of distance reads, for how much the sensor jitters.
   const distanceHistory = trpc.telemetry.history.useQuery({ sensor: 'water_distance', hours: 1, maxPoints: 2000 }, { refetchInterval: 5 * 60_000 })
   const s: Partial<Record<SensorId, Reading>> = sensors.data ?? {}
+  const chemistry = { ph: s.ph?.value ?? null, ec: s.ec?.value ?? null, openQuality }
   const limits = system.data?.system?.limits
   const cfg = settings.data
   const tank = s.water_level_pct && Math.round(s.water_level_pct.value)
@@ -161,7 +169,7 @@ export function WaterPage() {
                   low={low}
                   warnOnly={!levelStops}
                   current={s.water_level_pct?.value ?? null}
-                  ph={s.ph?.value ?? null}
+                  chemistry={chemistry}
                   run={p?.on ? { since: p.since } : null}
                   ran={(runs.data ?? []).filter(r => cycles.some(c => c.id === r.scheduleId)).map(r => r.firedAt)}
                   nowMin={nowMin}
@@ -178,6 +186,9 @@ export function WaterPage() {
               )}
         </div>
       </Card>
+
+      {flat && <TankHistory cutoff={cutoff} hours={hours} setHours={setHours} chemistry={chemistry} />}
+      <WaterQuality open={qualityOpen} onOpenChange={setQualityOpen} hours={hours} onHours={setHours} available={(['ph', 'ec'] as const).filter(id => s[id])} />
 
       <DryGuardCard
         limits={limits}
@@ -213,10 +224,6 @@ export function WaterPage() {
 
       <DueChores />
 
-      {flat && <TankHistory cutoff={cutoff} />}
-
-      <WaterQuality />
-
       <div className="flex flex-col gap-2.5">
         <h2 className={EYEBROW}>Recent runs</h2>
         <Card className="gap-0 p-0">
@@ -241,16 +248,33 @@ export function WaterPage() {
 const RANGES = [{ value: '24', label: '24h' }, { value: '168', label: '7d' }, { value: '720', label: '30d' }] as const
 type Hours = typeof RANGES[number]['value']
 
-/** The tank's history over a range: levels binned onto an even grid, its top-ups and drain rate, min / avg / max, and the words for them. With `withPh`, the pH over the same range on the same grid. */
-function useTankHistory(hours: Hours, withPh = false) {
+interface Chemistry {
+  ph: number | null
+  ec: number | null
+  openQuality: () => void
+}
+
+/** Bin the level and both probes together so a top-up lines up across all three. */
+function useTankHistory(hours: Hours, { ph, ec }: Chemistry) {
   const h = Number(hours)
-  const phQ = trpc.telemetry.history.useQuery({ sensor: 'ph', hours: h, maxPoints: 300 }, { refetchInterval: 60_000, enabled: withPh })
+  const settling = trpc.tank.topOff.useQuery(undefined, { refetchInterval: 60_000 }).data?.settledAt === null
+  const target = trpc.care.ecTarget.useQuery(undefined, { enabled: ec !== null, refetchInterval: 60_000 }).data
+  const phQ = trpc.telemetry.history.useQuery({ sensor: 'ph', hours: h, maxPoints: 300 }, { refetchInterval: 60_000, enabled: ph !== null })
+  const ecQ = trpc.telemetry.history.useQuery({ sensor: 'ec', hours: h, maxPoints: 300 }, { refetchInterval: 60_000, enabled: ec !== null })
   const q = trpc.telemetry.history.useQuery({ sensor: 'water_level_pct', hours: h, maxPoints: 300 }, { refetchInterval: 60_000 })
   const raw = (q.data ?? []).map(p => p.value)
   const points = (rows: typeof q.data) => (rows ?? []).map(p => ({ x: Date.parse(p.ts), y: p.value }))
   // Samples come at uneven times; bin them onto an even grid so the x axis reads as time.
-  const { xs, data } = bin([{ name: 'Tank', points: points(q.data) }, ...(withPh ? [{ name: 'pH', points: points(phQ.data) }] : [])], 150)
-  const values = data[0] ?? []
+  const { xs, data } = bin([
+    { name: 'Tank', points: points(q.data) },
+    { name: 'pH', points: points(ph === null ? undefined : phQ.data) },
+    { name: 'EC', points: points(ec === null ? undefined : ecQ.data) },
+  ], 150)
+  const probes = {
+    ph: ph === null ? null : { current: ph, values: data[1] ?? [], target: PH_RANGE, settling },
+    ec: ec === null ? null : { current: ec, values: data[2] ?? [], target, settling },
+  }
+  const values = raw.length ? data[0] ?? [] : []
   const { topUps, dropPerDay } = tankTrend(xs, values)
   const stats = raw.length ? { min: Math.min(...raw), avg: raw.reduce((a, b) => a + b, 0) / raw.length, max: Math.max(...raw) } : null
   const label = (i: number) => {
@@ -267,7 +291,7 @@ function useTankHistory(hours: Hours, withPh = false) {
     `${topUps.length === 0 ? 'No top-ups' : topUps.length === 1 ? 'One top-up' : `${topUps.length} top-ups`} ${h <= 24 ? 'today' : h <= 168 ? 'this week' : 'this month'}`,
     dropPerDay ? `drops about ${dropPerDay}% a day` : null,
   ].filter(Boolean).join(' · ')
-  return { q, h, xs, values, ph: data[1] ?? [], topUps, stats, label, ticks, summary, heroSummary }
+  return { q, h, xs, values, probes, topUps, stats, label, ticks, summary, heroSummary }
 }
 
 /** The level now in big type, and about how much water that is. */
@@ -361,7 +385,7 @@ function RangeTabs({ value, onChange }: { value: Hours, onChange: (v: Hours) => 
  * then the history and the glass on one scale. Without WebGL it calls
  * `onUnavailable`, and the page goes flat.
  */
-function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, current, ph, run, ran, nowMin, later, marks, onUnavailable }: {
+function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, current, chemistry, run, ran, nowMin, later, marks, onUnavailable }: {
   hours: Hours
   onHours: (h: Hours) => void
   /** A preset's run times (minutes of the day) shown before it's applied. */
@@ -373,8 +397,7 @@ function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, curr
   /** The cutoff only warns: the tank-level guard is off. */
   warnOnly: boolean
   current: number | null
-  /** The water's pH now, where something reads it: it gets a lane under the level. */
-  ph: number | null
+  chemistry: Chemistry
   run: { since: string } | null
   /** When scheduled runs fired. */
   ran: string[]
@@ -384,7 +407,7 @@ function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, curr
   marks: TankMarks
   onUnavailable: () => void
 }) {
-  const t = useTankHistory(hours, ph !== null)
+  const t = useTankHistory(hours, chemistry)
   const status = vizStatus([t.q], t.values.length === 0)
   const x0 = t.xs[0] ?? 0
   const x1 = t.xs.at(-1) ?? 0
@@ -407,10 +430,10 @@ function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, curr
         runs: ran.map(along),
         // Today's runs still to come only fit the day's own range.
         upcoming: t.h <= 24 ? later.map(m => (m - nowMin) / (1440 - nowMin)) : [],
-        ph: ph === null ? null : { values: t.ph, current: ph, target: PH_RANGE },
+        ...t.probes,
       })
     : null
-  const phWords = ph === null ? undefined : `pH ${ph.toFixed(2)}, ${ph > PH_RANGE.max ? 'above' : ph < PH_RANGE.min ? 'below' : 'inside'} its target of ${PH_RANGE.min} to ${PH_RANGE.max}, charted under the level.`
+  const points = [scene?.ph, scene?.ec].flatMap((lane, i) => lane ? [{ id: i + 1, label: `${lane.label}. Show water quality` }] : [])
   const before = run ? levelAt(t.q.data ?? [], run.since) : null
   const line = run
     ? (before !== null && current !== null ? `Down ${Math.max(0, Math.round(before - current))}% so far this run` : 'Watering now')
@@ -431,9 +454,10 @@ function TankBody({ hours, onHours, tank, capacityL, cutoff, low, warnOnly, curr
       </div>
       <Chart3D
         kind="tank"
+        pick={{ points, pinned: null, onPick: chemistry.openQuality, card: () => null }}
         data={scene}
         status={status}
-        label={[`Tank at ${tank ?? '—'}%, and its level over the last ${t.h <= 24 ? 'day' : t.h <= 168 ? 'week' : 'month'}${run ? ', with the pump running' : ''}.`, status === 'ready' ? reserveWords(cutoff) : undefined, status === 'ready' ? phWords : undefined].filter(Boolean).join(' ')}
+        label={[`Tank at ${tank ?? '—'}%, and its level over the last ${t.h <= 24 ? 'day' : t.h <= 168 ? 'week' : 'month'}${run ? ', with the pump running' : ''}.`, status === 'ready' ? reserveWords(cutoff) : undefined, scene?.ph?.label, scene?.ec?.label].filter(Boolean).join(' ')}
         message={status === 'error' ? `Couldn't load the tank history: ${t.q.error?.message ?? ''}` : 'No tank level recorded in this window.'}
         fallback={null}
         onUnavailable={onUnavailable}
@@ -626,9 +650,8 @@ function PumpRunning({ pump: p, at, readings: s, source, stopping, onStop, statu
 }
 
 /** Without WebGL: the tank's level over a range as a flat chart, with each top-up marked and the drain rate between them. */
-function TankHistory({ cutoff }: { cutoff: number | null }) {
-  const [hours, setHours] = useState<Hours>('168')
-  const { q, h, xs, values, topUps, stats, label, ticks, summary } = useTankHistory(hours)
+function TankHistory({ cutoff, hours, setHours, chemistry }: { cutoff: number | null, hours: Hours, setHours: (h: Hours) => void, chemistry: Chemistry }) {
+  const { q, h, xs, values, probes, topUps, stats, label, ticks, summary } = useTankHistory(hours, chemistry)
   return (
     <Card className="gap-3.5 p-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -662,6 +685,19 @@ function TankHistory({ cutoff }: { cutoff: number | null }) {
               {cutoff !== null && <div className="flex justify-end" aria-description={reserveWords(cutoff)}><ReserveLegend cutoff={cutoff} /></div>}
             </>
           ))}
+      {(['ph', 'ec'] as const).map((id) => {
+        const lane = chemistryLane(id, probes[id])
+        if (!lane) return null
+        return (
+          <button key={id} type="button" onClick={chemistry.openQuality} className="flex cursor-pointer flex-col gap-1 text-left font-mono text-xs hover:text-fg">
+            <span className={lane.off ? 'text-pod-ready' : 'text-fg-2'}>{lane.label}</span>
+            <span className="relative block w-full">
+              {lane.band && <span aria-hidden className="absolute inset-x-0 bg-pod-ok/10" style={{ bottom: 4 + lane.band[0] * 32, height: (lane.band[1] - lane.band[0]) * 32 }} />}
+              <LineChart height={40} min={0} max={1} series={[{ data: lane.values, color: id === 'ph' ? 'var(--chart-ph)' : 'var(--chart-ec, var(--chart-phv))' }]} />
+            </span>
+          </button>
+        )
+      })}
       {stats && (
         <div className="flex flex-wrap gap-6 border-t border-line pt-2.5 font-mono text-[12px] text-fg-3" data-testid="tank-stats">
           {(['min', 'avg', 'max'] as const).map(k => (

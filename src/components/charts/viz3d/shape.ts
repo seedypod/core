@@ -40,13 +40,14 @@ export interface TankData {
   /** Runs still to come today, as fractions of the rest of the day (0 now, 1 midnight). */
   upcoming: number[]
   /** pH over the same window, in a lane of its own under the level; null when nothing reads it. */
-  ph: PhLane | null
+  ph: ChemistryLane | null
+  ec?: ChemistryLane | null
 }
 
 /** How far past its target, either way, the pH lane's scale runs; a reading further out sits on the lane's edge. */
 export const PH_MARGIN = 1.5
-/** pH along the tank's window on a fixed scale (0..1, NaN a gap), where its target sits on that scale, and the words beside it; `short` for a narrow card. */
-export interface PhLane { values: number[], band: [number, number], label: string, short: string, off: boolean }
+/** Chemistry along the tank's window on a fixed scale (0..1, NaN a gap), where its target sits on that scale, and the words beside it; `short` for a narrow card. */
+export interface ChemistryLane { values: number[], band: [number, number] | null, label: string, short: string, off: boolean }
 
 export interface LightData {
   planned: number[]
@@ -170,7 +171,7 @@ export function todayData(input: {
 }
 
 /** The tank over its window (0–100%), its top-ups, the pump cutoff, where it is now (and whether that's under the cutoff), scheduled runs done and to come, and, while the pump runs, where the run began. */
-export function tankData(input: { levels: number[], topUps: number[], cutoffPct: number | null, currentPct: number | null, ticks: Tick[], marks: TankMarks, low?: boolean, warnOnly?: boolean, pumping?: boolean, runFrom?: number | null, runs?: number[], upcoming?: number[], ph?: { values: number[], current: number | null, target: { min: number, max: number } } | null }): TankData {
+export function tankData(input: { levels: number[], topUps: number[], cutoffPct: number | null, currentPct: number | null, ticks: Tick[], marks: TankMarks, low?: boolean, warnOnly?: boolean, pumping?: boolean, runFrom?: number | null, runs?: number[], upcoming?: number[], ph?: ChemistryInput | null, ec?: ChemistryInput | null }): TankData {
   const finite = input.levels.filter(Number.isFinite)
   const current = input.currentPct ?? finite.at(-1) ?? null
   return {
@@ -186,22 +187,34 @@ export function tankData(input: { levels: number[], topUps: number[], cutoffPct:
     runFrom: input.pumping && input.runFrom != null ? Math.max(0, Math.min(1, input.runFrom)) : null,
     runs: (input.runs ?? []).filter(r => r >= 0 && r <= 1),
     upcoming: (input.upcoming ?? []).filter(r => r > 0 && r <= 1),
-    ph: input.ph ? phLane(input.ph) : null,
+    ph: chemistryLane('ph', input.ph),
+    ec: chemistryLane('ec', input.ec),
   }
 }
 
-/** The pH lane: the target with a margin either side is the whole scale, so the band sits where it always does and a reading is judged at a glance. */
-function phLane(input: { values: number[], current: number | null, target: { min: number, max: number } }): PhLane | null {
-  const now = input.current ?? input.values.filter(Number.isFinite).at(-1)
+interface ChemistryInput {
+  values: number[]
+  current: number | null
+  target?: { min: number, max: number } | null
+  settling?: boolean
+}
+
+export function chemistryLane(id: 'ph' | 'ec', input?: ChemistryInput | null): ChemistryLane | null {
+  if (!input) return null
+  const { values, target, settling } = input
+  const now = input.current ?? values.filter(Number.isFinite).at(-1)
   if (now === undefined) return null
-  const { min, max } = input.target
-  const [lo, hi] = [min - PH_MARGIN, max + PH_MARGIN]
-  const side = now > max ? 'above' : now < min ? 'below' : null
-  const short = `pH ${now.toFixed(2)}`
+  // Keep pH on its familiar scale. EC starts at zero and includes the peak and crop target.
+  const [lo, hi] = id === 'ph' && target
+    ? [target.min - PH_MARGIN, target.max + PH_MARGIN]
+    : [0, Math.max(0.1, now, target?.max ?? 0, ...values.filter(Number.isFinite)) * 1.1]
+  const side = target && !settling ? (now > target.max ? 'above' : now < target.min ? 'below' : null) : null
+  const short = id === 'ph' ? `pH ${now.toFixed(2)}` : `EC ${now.toFixed(2)} mS/cm`
+  const detail = settling ? 'settling' : target ? `${side ?? 'target'} ${target.min}–${target.max}` : null
   return {
-    values: normalise(input.values, lo, hi),
-    band: [(min - lo) / (hi - lo), (max - lo) / (hi - lo)],
-    label: `${short} · ${side ?? 'target'} ${min}–${max}`,
+    values: normalise(values, lo, hi),
+    band: target && !settling ? [(target.min - lo) / (hi - lo), (target.max - lo) / (hi - lo)] : null,
+    label: detail ? `${short} · ${detail}` : short,
     short,
     off: side !== null,
   }

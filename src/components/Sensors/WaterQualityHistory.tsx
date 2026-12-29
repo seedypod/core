@@ -52,12 +52,11 @@ export function shading(events: PodEvent[], from: number, to: number, now: numbe
 }
 
 /**
- * pH and EC from an external source (ADR 0033) over time, with when the light
+ * pH and EC over time, with when the light
  * was on and the pump ran shaded behind them (ADR 0034). `ids` are the
  * quantities to chart; the shading is left out where there is none to show.
  */
 export function WaterQualityHistory({ ids, hours }: { ids: SensorId[], hours: number }) {
-  // The same requests as the tiles, so they share one fetch each.
   const histories = trpc.useQueries(t => ids.map(sensor => t.telemetry.history({ sensor, hours, maxPoints: hours <= 24 ? 144 : 336 }, { refetchInterval: 60_000 })))
   const events = trpc.telemetry.events.useQuery({ hours }, { refetchInterval: 60_000 })
   const ev = events.data

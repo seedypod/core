@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { RuleInput } from '../../autopilot/schema'
-import { CHORE_IDS, chores } from '../../care/chores'
+import { CHORE_IDS, chores, cropGroup } from '../../care/chores'
+import { EC_TARGETS } from '../../care/knowledge'
 import { setupReport } from '../../care/setup'
 import { STARTER_IDS, starterRules } from '../../care/starters'
 import { TANK_ACTION_KINDS } from '../../store/types'
@@ -48,6 +49,13 @@ export const careRouter = router({
     .meta({ openapi: { method: 'GET', path: '/care/chores', tags: ['care'], summary: 'Chores (ADR-0029): thin, trim roots, top off, refresh, feed, clean; each due, soon, ok or unknown, from a trusted reading or a stated calendar guess, with the knowledge notes behind every dose and target' } })
     .output(z.array(Chore))
     .query(({ ctx }) => chores(ctx.store, ctx.hal.snapshot(), (ctx.now ?? (() => new Date()))())),
+  ecTarget: publicProcedure
+    .meta({ openapi: { method: 'GET', path: '/care/ec-target', tags: ['care'], summary: 'EC target in mS/cm for the current crop and growth stage, or null when no pods are planted' } })
+    .output(z.object({ min: z.number(), max: z.number() }).nullable())
+    .query(({ ctx }) => {
+      const planted = ctx.store.pods.list().filter(p => p.status !== 'empty')
+      return planted.length ? EC_TARGETS[cropGroup(ctx.store, planted).group] : null
+    }),
   starterRules: publicProcedure
     .meta({ openapi: { method: 'GET', path: '/care/starter-rules', tags: ['care'], summary: 'Starter Autopilot rules from the knowledge bundle (ADR-0029): pH outside 5.5–6.5, EC below the crop target, tank below half; each notify-only, with its citations, whether the unit has the sensor, and whether it is already added. A person adds one in the app, where it starts in dry-run.' } })
     .output(z.array(Starter))

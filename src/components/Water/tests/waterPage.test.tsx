@@ -18,11 +18,16 @@ vi.mock('@/src/components/charts/viz3d/Chart3D', async (orig) => {
   const { useEffect } = await import('react')
   return {
     ...real,
-    Chart3D: ({ status, data, label, onUnavailable }: { status: string, label: string, data: { marks: { now: string, cutoff: string | null }, low: boolean, pumping: boolean, topUps: number[], runs: number[], upcoming: number[], ph: { label: string } | null } | null, onUnavailable?: () => void }) => {
+    Chart3D: ({ status, data, label, onUnavailable, pick }: { pick: Chart3DModule.ChartPick, status: string, label: string, data: { marks: { now: string, cutoff: string | null }, low: boolean, pumping: boolean, topUps: number[], runs: number[], upcoming: number[], ph: { label: string } | null } | null, onUnavailable?: () => void }) => {
       useEffect(() => {
         if (hero.fail) onUnavailable?.()
       }, [onUnavailable])
-      return <div data-testid="tank-3d" data-state={status} data-low={data ? String(data.low) : undefined} data-ph={data?.ph?.label} aria-label={label}>{data && `${data.marks.now} · ${data.marks.cutoff} · ${data.topUps.length} top-up · ${data.pumping ? 'pumping' : 'still'} · ran ${data.runs.map(r => r.toFixed(2)).join(',')} · later ${data.upcoming.map(r => r.toFixed(2)).join(',')}`}</div>
+      return (
+        <div data-testid="tank-3d" data-state={status} data-low={data ? String(data.low) : undefined} data-ph={data?.ph?.label} aria-label={label}>
+          {data && `${data.marks.now} · ${data.marks.cutoff} · ${data.topUps.length} top-up · ${data.pumping ? 'pumping' : 'still'} · ran ${data.runs.map(r => r.toFixed(2)).join(',')} · later ${data.upcoming.map(r => r.toFixed(2)).join(',')}`}
+          {pick.points.map(p => <button key={p.id} onClick={() => pick.onPick(p.id)}>{p.label}</button>)}
+        </div>
+      )
     },
   }
 })
@@ -38,7 +43,7 @@ vi.mock('../YourSchedules', () => ({
   ),
 }))
 // Its own queries and chart are tested with it (waterQuality.test.tsx).
-vi.mock('../WaterQuality', () => ({ WaterQuality: () => <div data-testid="water-quality" /> }))
+vi.mock('../WaterQuality', () => ({ WaterQuality: ({ open, hours }: { open: boolean, hours: string }) => <button id="water-quality-toggle" data-testid="water-quality" aria-expanded={open}>{hours}</button> }))
 vi.mock('../DryGuardCard', () => ({ DryGuardCard: ({ limits }: { limits: unknown }) => <div data-testid="dry-guard-card" data-limits={JSON.stringify(limits)} /> }))
 
 vi.mock('@/src/utils/trpc', () => {
@@ -70,8 +75,8 @@ vi.mock('@/src/utils/trpc', () => {
       } }) } },
       pump: { get: query('pump'), runOnce: mutation('runOnce'), stop: mutation('stop'), lastRun: query('lastRun') },
       sensors: { latest: query('sensors') },
-      care: { chores: query('chores') },
-      tank: { actions: query('tankActions'), logAction: { useMutation: () => ({ mutate: vi.fn(), error: null }) }, removeAction: { useMutation: () => ({ mutate: vi.fn(), error: null }) } },
+      care: { ecTarget: query('ecTarget'), chores: query('chores') },
+      tank: { topOff: query('topOff'), actions: query('tankActions'), logAction: { useMutation: () => ({ mutate: vi.fn(), error: null }) }, removeAction: { useMutation: () => ({ mutate: vi.fn(), error: null }) } },
       system: { info: query('system') },
       settings: { get: query('settings'), update: { useMutation: (o?: { onSuccess?: () => void }) => ({ isPending: false, mutate: (i: unknown) => {
         calls.updateSettings(i)
@@ -623,8 +628,35 @@ describe('WaterPage with WebGL: the tank hero', () => {
     data.set('sensors', { ...(data.get('sensors') as object), ph: { value: 7.689, unit: 'pH' } })
     render(<WaterPage />)
     expect(screen.getByTestId('tank-3d').getAttribute('data-ph')).toBe('pH 7.69 · above 5.5–6.5')
-    expect(screen.getByTestId('tank-3d').getAttribute('aria-label')).toMatch(/pH 7\.69, above its target of 5\.5 to 6\.5, charted under the level\.$/)
+    expect(screen.getByTestId('tank-3d').getAttribute('aria-label')).toContain('pH 7.69 · above 5.5–6.5')
     expect(calls.history).toHaveBeenCalledWith({ sensor: 'ph', hours: 168, maxPoints: 300 })
+  })
+
+  it('opens details from either probe on the tank range without warning while settling', () => {
+    data.set('sensors', { ...(data.get('sensors') as object), ph: { value: 7.63 }, ec: { value: 1.81 } })
+    data.set('ecTarget', { min: 0.8, max: 1.2 })
+    data.set('topOff', { settledAt: null })
+    const page = render(<WaterPage />)
+    fireEvent.click(screen.getByRole('tab', { name: '24h' }))
+    expect(calls.history).toHaveBeenCalledWith({ sensor: 'ec', hours: 24, maxPoints: 300 })
+    const details = screen.getByTestId('water-quality')
+    expect(details.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: /EC 1.81 mS.cm · settling/ }))
+    expect(details.getAttribute('aria-expanded')).toBe('true')
+    expect(details.textContent).toBe('24')
+    expect(document.activeElement).toBe(details)
+    expect(screen.getByTestId('tank-3d').getAttribute('aria-label')).toContain('pH 7.63 · settling')
+    data.set('topOff', null)
+    page.rerender(<WaterPage />)
+    expect(screen.getByTestId('tank-3d').getAttribute('aria-label')).toContain('EC 1.81 mS/cm · above 0.8–1.2')
+  })
+
+  it('offers an EC-only shortcut in the flat fallback', () => {
+    hero.fail = true
+    data.set('sensors', { ...(data.get('sensors') as object), ec: { value: 1.81 } })
+    render(<WaterPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'EC 1.81 mS/cm' }))
+    expect(screen.getByTestId('water-quality').getAttribute('aria-expanded')).toBe('true')
   })
 
   it('goes back to the flat meter and history chart when the 3D tank can\'t run', () => {

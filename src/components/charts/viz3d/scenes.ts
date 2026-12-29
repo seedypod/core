@@ -127,8 +127,8 @@ export function hatch(x0: number, x1: number, y0: number, y1: number, step: numb
   return out
 }
 
-// The bounds reach down past the pH lane, drawn or not.
-export const TANK_SPEC: BaseSpec = { need: 11.4, camera: { position: [0.05, 4.1, 11.6], target: [0.05, 0.95, 0] }, bounds: [[-5.2, -1.5, -0.75], [4, 2.85, 0.75]] }
+// The bounds reach down past both chemistry lanes, drawn or not.
+export const TANK_SPEC: BaseSpec = { need: 11.4, camera: { position: [0.05, 4.1, 11.6], target: [0.05, 0.95, 0] }, bounds: [[-5.2, -2.28, -0.75], [4, 2.85, 0.75]] }
 /** Below this card width the tank's scale drops the depths from its words. */
 const NARROW_PX = 560
 
@@ -142,7 +142,7 @@ const NARROW_PX = 560
  * is a blue tail into the glass, the last x label turns blue, and bubbles rise.
  * The water under the cutoff, which the pump won't draw, is hatched across
  * the chart and right round the glass; at or under it, the water
- * dims and "now" turns amber. Where something reads the water's pH, it runs
+ * dims and "now" turns amber. Where something reads pH or EC, each runs
  * in a lane of its own under the time axis, over a band for its target, so
  * a top-up or a run lines up with what it did to the water.
  */
@@ -161,19 +161,37 @@ export function createTankViz(container: HTMLElement, env?: Env): Viz<TankData> 
   base.segments([[[x0, H / 2, -0.02], [x0 + W, H / 2, -0.02]], [[x0, H, -0.02], [x0 + W, H, -0.02]]], 'grid')
   const ticks = axis(base, { x0, width: W, y: -0.05, z: 0.7, size: 0.19 })
   let tickLabels: Tick[] = []
-  // pH under the time axis, in the level's plane so the two stay in step however the chart is turned: its target as a band, the line, and where it stands in words.
-  const PH_Y = -1.45
-  const PH_H = 0.6
-  const ph = ribbon(base, { x0, width: W, z: 0, height: PH_H, ink: 'ph', n: 120, fill: 0.12 })
-  const phBand = base.plane(W, 1, 'green', 0.1)
-  const phFloor = base.line([[x0, PH_Y, 0], [x0 + W, PH_Y, 0]], 'grid')
-  // No words until there is a pH, so the fit makes room for them only then.
-  const phLabel = base.label('', { ink: 'fg2', size: 0.17, align: 'left', valign: 'middle', priority: 2, fit: true })
-  phLabel.sprite.position.set(x0 + W + 0.15, PH_Y + PH_H / 2, 0)
-  base.root.add(phLabel.sprite)
-  const phParts = [ph.fill, ph.top, phBand, phFloor]
-  ph.fill.position.y = PH_Y
-  ph.top.position.y = PH_Y
+  // Pick the whole row, including the label, even when the chart is turned.
+  function chemistryRow(ink: 'ph' | 'ec', slot: number) {
+    const height = 0.6
+    const trace = ribbon(base, { x0, width: W, z: 0, height, ink, n: 120, fill: 0.12 })
+    const band = base.plane(W, 1, 'green', 0.1)
+    const floor = base.line([[x0, 0, 0], [x0 + W, 0, 0]], 'grid')
+    const label = base.label('', { ink: 'fg2', size: 0.17, align: 'left', valign: 'middle', priority: 2, fit: true })
+    base.root.add(label.sprite)
+    const hit = base.plane(W + 3.5, 0.72, ink, 0)
+    hit.userData.slot = slot
+    base.pickable(hit)
+    function drawRow(f: Frame, lane: TankData['ph'], y: number) {
+      trace.update(f)
+      for (const part of [trace.fill, trace.top, floor, hit]) part.visible = !!lane
+      label.setVisible(!!lane)
+      band.visible = !!lane?.band
+      label.setText(lane ? (container.clientWidth < NARROW_PX ? lane.short : lane.label) : '')
+      if (!lane) return
+      trace.fill.position.y = trace.top.position.y = floor.position.y = y
+      hit.position.set(x0 + (W + 3.5) / 2, y + height / 2, 0)
+      label.sprite.position.set(x0 + W + 0.15, y + height / 2, 0)
+      label.setInk(lane.off ? 'amber' : 'fg2')
+      if (lane.band) {
+        band.scale.y = (lane.band[1] - lane.band[0]) * height
+        band.position.set(x0 + W / 2, y + ((lane.band[0] + lane.band[1]) / 2) * height, -0.01)
+      }
+    }
+    return { draw: drawRow, setValues: trace.setValues }
+  }
+  const ph = chemistryRow('ph', 1)
+  const ec = chemistryRow('ec', 2)
 
   // The glass: a faint shell with its rim and base; the water inside it; the cutoff ring round it.
   const glass = new T.Mesh(new T.CylinderGeometry(R, R, H, 48, 1, true), base.tint(new T.MeshBasicMaterial({ transparent: true, opacity: 0.06, side: T.DoubleSide, depthWrite: false }), 'fg1'))
@@ -273,17 +291,9 @@ export function createTankViz(container: HTMLElement, env?: Env): Viz<TankData> 
 
   function draw(f: Frame): boolean {
     level.update(f)
-    ph.update(f)
     const shown = f.state === 'ready' && data !== null
-    const lane = shown ? data?.ph ?? null : null
-    for (const part of phParts) part.visible = lane !== null
-    phLabel.setVisible(lane !== null)
-    phLabel.setText(lane ? (container.clientWidth < NARROW_PX ? lane.short : lane.label) : '')
-    if (lane) {
-      phBand.scale.y = (lane.band[1] - lane.band[0]) * PH_H
-      phBand.position.set(x0 + W / 2, PH_Y + ((lane.band[0] + lane.band[1]) / 2) * PH_H, -0.01)
-      phLabel.setInk(lane.off ? 'amber' : 'fg2')
-    }
+    ph.draw(f, shown ? data?.ph ?? null : null, -1.45)
+    ec.draw(f, shown ? data?.ec ?? null : null, data?.ph ? -2.22 : -1.45)
     // The glass fills last, as the line reaches it.
     const e = shown ? pointEase(f.p, 119, 120) : 0
     const cur = data?.current ?? LOW
@@ -383,13 +393,15 @@ export function createTankViz(container: HTMLElement, env?: Env): Viz<TankData> 
     return shown && !f.reduced
   }
 
-  return viz(base, (d: TankData) => {
+  const tank = viz(base, (d: TankData) => {
     data = d
     level.setValues(d.levels, { tailFrom: d.runFrom === null ? undefined : Math.round(d.runFrom * (Math.max(2, d.levels.length) - 1)), tailInk: 'blue' })
     ph.setValues(d.ph?.values ?? [])
+    ec.setValues(d.ec?.values ?? [])
     tickLabels = d.ticks
     ticks.set(d.ticks)
   })
+  return { ...tank, listen: base.listen, spot: base.spot }
 }
 
 // ── Light ────────────────────────────────────────────────────────────────
