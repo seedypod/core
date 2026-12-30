@@ -14,7 +14,7 @@ function unit(opts: { token?: string, apiKey?: string } = {}) {
   const core = createCore({ hal: new SimHal({ tickMs: 0 }), store, version: 'test' })
   store.captures.add({ id: 'upper-1', camera: 'upper', ts: '2026-10-30T00:00:00Z', path: 'upper-1.jpg', bytes: 1 })
   const { app } = createApp({ ctx: core.ctx })
-  // Requests from a remote worker: not loopback, so the API-key guard applies to everything but ingest.
+  // Requests from a remote worker: not loopback, so nothing passes as the unit itself.
   const post = (body: unknown, token?: string) => app.request('/api/analyses/results', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.9', ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -56,10 +56,10 @@ describe('POST /api/analyses/results', () => {
     expect((await dev.json() as { error: string }).error).toMatch(/on-device analyser/)
   })
 
-  it('uses its own token even when an API key guards the rest of the API', async () => {
+  it('uses its own token even when an API key is set, which other reads ignore', async () => {
     const { post, app } = unit({ apiKey: 'api' })
     expect((await post(batch(), 'tok')).status).toBe(200)
-    expect((await app.request('/api/vision/analyzers', { headers: { 'x-forwarded-for': '10.0.0.9' } })).status).toBe(401)
+    expect((await app.request('/api/vision/analyzers', { headers: { 'x-forwarded-for': '10.0.0.9' } })).status).toBe(200)
   })
 
   it('rejects oversized bodies before parsing them', async () => {

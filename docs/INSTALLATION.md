@@ -278,8 +278,8 @@ installs.
 
 Core also advertises itself over Bonjour as `_seedypod._tcp` on that port,
 so the iOS app finds it without an address. The TXT record carries `id`
-(the unit id), `v` (core's version) and `auth` (`1` when an API key is set
-in Settings, else `0`). To turn it off, set `SEEDYPOD_MDNS=0` in
+(the unit id), `v` (core's version) and `auth` (always `0`: the app needs no
+API key). To turn it off, set `SEEDYPOD_MDNS=0` in
 `seedypod-core.service`.
 
 A new install opens on **Welcome**. Choose **Set up a new garden**, or

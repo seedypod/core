@@ -31,7 +31,7 @@ const schema = (s: z.ZodType): Schema => {
 
 const refusal = (description: string) => ({ description, content: { 'application/json': { schema: schema(z.object({ error: z.string() })) } } })
 
-/** `POST /api/readings` (ADR 0033), which server/app.ts serves ahead of the API-key guard. */
+/** `POST /api/readings` (ADR 0033), which server/app.ts serves. */
 function readingsPath(): PathItem {
   return {
     post: {
@@ -52,7 +52,7 @@ function readingsPath(): PathItem {
   }
 }
 
-/** `GET /api/events` (ADR 0034), served ahead of the API-key guard like `POST /api/readings`. */
+/** `GET /api/events` (ADR 0034), served by server/app.ts like `POST /api/readings`. */
 function eventsPath(): PathItem {
   const query = schema(EventsQuery) as { properties: Record<string, Schema> }
   const param = (name: string, required: boolean, description: string) => ({ name, in: 'query' as const, required, description, schema: query.properties[name] as Schema })

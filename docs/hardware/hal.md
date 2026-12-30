@@ -607,8 +607,7 @@ It won't reboot:
   doses counted are Autopilot rules that dose, water or set the light at a time of day.
   If core can't be reached, or its clock isn't set yet, that counts as something
   due. `quiet_before_schedule_min = 0` doesn't ask. If core runs on another machine,
-  set `core_addr` to it; with an API key set there, that machine has to let this one
-  in, or it never reboots.
+  set `core_addr` to it.
 - During an update or a restore: `install`, `install-hal` and the restore helper
   each keep a file in `/run/seedypod-busy` while they run. It's in `/run`, so one that
   died mid-way is cleared by the next boot and can't hold reboots for good.

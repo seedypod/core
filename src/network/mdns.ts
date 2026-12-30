@@ -1,8 +1,9 @@
 /**
  * Bonjour advertisement for core (ADR-0017): `_seedypod._tcp` on the HTTP port,
  * so the iOS app finds the unit with NWBrowser instead of a typed-in address.
- * TXT `id` is the unit, `v` core's version, `auth` whether off-host requests
- * need the API key. TXT follows the API key setting and hald's unit id live.
+ * TXT `id` is the unit, `v` core's version, `auth` whether the app
+ * needs an API key: always `0`, as the key is only for MCP (ADR-0012), but the
+ * app reads it. TXT follows hald's unit id live.
  *
  * Uses ciao, the responder hap-nodejs already ships, loaded only when it
  * starts. A failure is logged and core carries on without it.
@@ -17,7 +18,7 @@ export const SERVICE_TYPE = 'seedypod'
 export interface CoreTxt {
   id: string
   v: string
-  auth: '0' | '1'
+  auth: '0'
 }
 
 export interface Advertisement {
@@ -54,11 +55,11 @@ export function mdnsEnabled(env: NodeJS.ProcessEnv, host: string): boolean {
   return !(host === 'localhost' || host === '::1' || host.startsWith('127.'))
 }
 
-export function coreTxt(o: { store: Store, hal: HalClient, version: string, env: NodeJS.ProcessEnv, hostname: string }): CoreTxt {
+export function coreTxt(o: { hal: HalClient, version: string, env: NodeJS.ProcessEnv, hostname: string }): CoreTxt {
   return {
     id: o.hal.snapshot().system?.unitId ?? o.env.HAL_UNIT_ID ?? o.hostname,
     v: o.version,
-    auth: o.store.settings.get().apiKey ? '1' : '0',
+    auth: '0',
   }
 }
 
@@ -134,7 +135,7 @@ export class CoreAdvertiser {
       const live = { ad, txt }
       this.live = live
       this.unsubscribe = this.o.events.subscribe((e) => {
-        if ((e.kind === 'mutation' && e.path === 'settings') || (e.kind === 'hal' && e.event.type === 'system')) this.refresh(live)
+        if (e.kind === 'hal' && e.event.type === 'system') this.refresh(live)
       })
       this.log(`mdns: advertising _${SERVICE_TYPE}._tcp on port ${this.o.port} (id=${txt.id} v=${txt.v} auth=${txt.auth})`)
     }
@@ -154,12 +155,12 @@ export class CoreAdvertiser {
   }
 
   private current(): CoreTxt {
-    return coreTxt({ store: this.o.store, hal: this.o.hal, version: this.o.version, env: this.env, hostname: this.o.hostname })
+    return coreTxt({ hal: this.o.hal, version: this.o.version, env: this.env, hostname: this.o.hostname })
   }
 
   private refresh(live: { ad: Advertisement, txt: CoreTxt }): void {
     const next = this.current()
-    if (live.txt.id === next.id && live.txt.auth === next.auth) return
+    if (live.txt.id === next.id) return
     try {
       live.ad.updateTxt(next)
       live.txt = next

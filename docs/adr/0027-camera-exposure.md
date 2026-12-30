@@ -147,9 +147,8 @@ contention reasons.
 - With `captureIntervalMin` 0 and no stills, HomeKit takes one still per
   camera per 10 minutes while Home asks. HA shows nothing until a still is
   taken.
-- An API key (`settings.apiKey`) also guards `latest.jpg` from LAN clients.
-  The generic camera can't send `x-api-key`, so a unit with a key should use
-  the MQTT camera.
+- `latest.jpg` is open to the LAN. The API key (`settings.apiKey`) is only for
+  MCP (ADR-0012), so the generic camera works with one set.
 - Not verified here: how the Home app and HA show these entities on the
   owner's devices. The HAP accessory tree, the snapshot path and the MQTT
   payloads are covered by tests.

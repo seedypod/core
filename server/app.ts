@@ -70,7 +70,7 @@ export function createApp({ ctx, staticRoot }: CreateAppOptions) {
   const app = new Hono()
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app })
 
-  // Off-device results (ADR-0019) authenticate with their own token, so this route sits before the API-key guard.
+  // Off-device results (ADR-0019) authenticate with their own token.
   app.post('/api/analyses/results', async (c) => {
     const token = ctx.store.settings.get().analysisIngestToken
     if (!token) return c.json({ error: 'result ingest is off; set an ingest token in Settings' }, 404)
@@ -111,7 +111,7 @@ export function createApp({ ctx, staticRoot }: CreateAppOptions) {
     }
   })
 
-  // Readings from external sources (ADR 0033): each source's own token, so this too sits before the API-key guard.
+  // Readings from external sources (ADR 0033): each source's own token.
   app.post('/api/readings', async (c) => {
     const given = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
     const hash = given ? await hashToken(given) : ''
@@ -156,7 +156,7 @@ export function createApp({ ctx, staticRoot }: CreateAppOptions) {
   })
 
   app.use('/api/*', cors({ origin: origin => origin ?? '*' }))
-  app.use('/api/*', apiKeyGuard(ctx.store))
+  app.use('/api/mcp', apiKeyGuard(ctx.store))
 
   app.use('/api/trpc/*', trpcServer({ endpoint: '/api/trpc', router: appRouter, createContext: () => ({ ...ctx }) }))
 

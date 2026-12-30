@@ -56,10 +56,11 @@ is complete.
 ## Prerequisites in core (before the app)
 
 - **Done.** Advertise core over mDNS as `_seedypod._tcp` on its HTTP port, with TXT
-  `id` (unit), `v` (version) and `auth` (`1` when an API key is set).
+  `id` (unit), `v` (version) and `auth` (whether the app needs an API key:
+  always `0` since the key became MCP-only, ADR-0012).
   `src/network/mdns.ts` publishes it with ciao, the responder hap-nodejs
   already ships. `id` is hald's unit id, then `HAL_UNIT_ID`, then the
-  hostname. TXT is updated live when the API key or the unit id changes. The
+  hostname. TXT is updated live when the unit id changes. The
   instance name is the unit name in Settings, read at startup.
   `SEEDYPOD_MDNS=0` turns it off; it is also off under Vitest and when core
   binds only loopback. The Vercel demo is web-only and advertises nothing.

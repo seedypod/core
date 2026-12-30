@@ -24,7 +24,7 @@ export const deviceSettings = sqliteTable('device_settings', {
   rootCheckReminderDays: integer().notNull().default(21),
   harvestReminderDays: integer().notNull().default(35),
   nutrientReminderDays: integer().notNull().default(7),
-  /** Optional API key for non-localhost REST/MCP (empty = off). */
+  /** Optional API key for non-localhost MCP clients (empty = off). */
   apiKey: text().notNull().default(''),
   /** Core-level MQTT bridge (ADR-0013); unset = dormant. */
   mqttUrl: text(),

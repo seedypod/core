@@ -368,7 +368,7 @@ describe('Settings: tank and API key', () => {
 
   it('generates an API key and shows it until saved', () => {
     render(<SettingsPage />)
-    expect(screen.getByText('Not set. Only devices on your network can connect.')).toBeTruthy()
+    expect(screen.getByText('Not set. Any MCP client on your network can connect.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }))
     const input = screen.getByLabelText('API key') as HTMLInputElement
     expect(input.type).toBe('text')
@@ -380,7 +380,7 @@ describe('Settings: tank and API key', () => {
   it('says when a key is already set', () => {
     data.set('settings', { ...settings, hasApiKey: true })
     render(<SettingsPage />)
-    expect(screen.getByText('Set. Clients off this network must send it.')).toBeTruthy()
+    expect(screen.getByText('Set. MCP clients must send it; the web UI and app don\'t need it.')).toBeTruthy()
   })
 })
 
