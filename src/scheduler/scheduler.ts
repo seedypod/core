@@ -145,13 +145,18 @@ export class Scheduler {
 
   start(intervalMs = 60_000): void {
     this.stop()
-    this.timer = setInterval(() => void this.tick(), intervalMs)
-    void this.tick()
+    this.timer = setInterval(() => this.timerTick(), intervalMs)
+    this.timerTick()
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+  }
+
+  private timerTick(): void {
+    // A failed store read or write costs this tick, not the process. console.warn reaches the journal.
+    this.tick().catch((e: Error) => console.warn(`scheduler tick failed: ${e.message}`))
   }
 
   /** Evaluate every enabled schedule for "now". Safe to call repeatedly. */
