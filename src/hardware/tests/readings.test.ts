@@ -188,15 +188,13 @@ describe('POST /api/readings', () => {
     ])
   })
 
-  it('uses the source\'s token even when an API key guards the rest of the API', async () => {
+  it('uses the source\'s token even when an API key is set', async () => {
     const u = unit()
     const { token } = await u.source()
     u.store.settings.update({ apiKey: 'api' })
     expect((await u.post(token, { readings: [ph(0)] })).status).toBe(200)
-    // The API key is not a source, and a source's token is not the API key.
+    // The API key is not a source.
     expect((await u.post('api', { readings: [ph(0)] })).status).toBe(401)
-    expect((await u.app.request('/api/external-sources', { headers: { 'x-forwarded-for': '10.0.0.9', 'authorization': `Bearer ${token}` } })).status).toBe(401)
-    expect((await u.app.request('/api/external-sources', { headers: { 'x-forwarded-for': '10.0.0.9', 'x-api-key': 'api' } })).status).toBe(200)
   })
 
   it('asks for the batch again while the unit\'s clock isn\'t set, rather than refuse readings the device would drop', async () => {

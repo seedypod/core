@@ -80,17 +80,10 @@ describe('mdnsEnabled', () => {
 })
 
 describe('coreTxt', () => {
-  const store = new MemoryStore()
   it('prefers hald\'s unit id, then HAL_UNIT_ID, then the hostname', () => {
-    expect(coreTxt({ store, hal: halWith(unit('gardyn-9')).hal, version: 'v', env: { HAL_UNIT_ID: 'env-id' }, hostname: 'h' }).id).toBe('gardyn-9')
-    expect(coreTxt({ store, hal: halWith(null).hal, version: 'v', env: { HAL_UNIT_ID: 'env-id' }, hostname: 'h' }).id).toBe('env-id')
-    expect(coreTxt({ store, hal: halWith(null).hal, version: 'v', env: {}, hostname: 'h' })).toEqual({ id: 'h', v: 'v', auth: '0' })
-  })
-
-  it('sets auth=1 when an API key is configured', () => {
-    const keyed = new MemoryStore()
-    keyed.settings.update({ apiKey: 'secret' })
-    expect(coreTxt({ store: keyed, hal: halWith(null).hal, version: 'v', env: {}, hostname: 'h' }).auth).toBe('1')
+    expect(coreTxt({ hal: halWith(unit('gardyn-9')).hal, version: 'v', env: { HAL_UNIT_ID: 'env-id' }, hostname: 'h' }).id).toBe('gardyn-9')
+    expect(coreTxt({ hal: halWith(null).hal, version: 'v', env: { HAL_UNIT_ID: 'env-id' }, hostname: 'h' }).id).toBe('env-id')
+    expect(coreTxt({ hal: halWith(null).hal, version: 'v', env: {}, hostname: 'h' })).toEqual({ id: 'h', v: 'v', auth: '0' })
   })
 })
 
@@ -118,8 +111,8 @@ describe('ciaoAdvertise', () => {
     expect(SERVICE_TYPE).toBe('seedypod')
     expect(responder.createService).toHaveBeenCalledWith({ name: 'Kitchen', type: 'seedypod', port: 3000, hostname: 'gardyn-1-core', txt: opts.txt })
     expect(service.advertise).toHaveBeenCalled()
-    ad.updateTxt({ ...opts.txt, auth: '1' })
-    expect(service.updateTxt).toHaveBeenCalledWith({ ...opts.txt, auth: '1' })
+    ad.updateTxt({ ...opts.txt, id: 'gardyn-2' })
+    expect(service.updateTxt).toHaveBeenCalledWith({ ...opts.txt, id: 'gardyn-2' })
     await ad.end()
     expect(service.destroy).toHaveBeenCalled()
     expect(responder.shutdown).toHaveBeenCalled()
@@ -141,10 +134,10 @@ describe('ciaoAdvertise', () => {
 })
 
 describe('CoreAdvertiser', () => {
-  it('advertises the unit on the HTTP port with its TXT', async () => {
+  it('advertises the unit on the HTTP port with its TXT, and no key for the app even when MCP has one', async () => {
     const { svc, fake, log } = setup({ apiKey: 'k' })
     await svc.start()
-    expect(fake.calls).toEqual([{ name: 'Gardyn', hostname: 'gardyn-1a2b3c4d-core', port: 3000, txt: { id: 'gardyn-1a2b3c4d', v: 'dev@abc1234', auth: '1' } }])
+    expect(fake.calls).toEqual([{ name: 'Gardyn', hostname: 'gardyn-1a2b3c4d-core', port: 3000, txt: { id: 'gardyn-1a2b3c4d', v: 'dev@abc1234', auth: '0' } }])
     expect(log).toHaveBeenCalledWith(expect.stringContaining('advertising _seedypod._tcp on port 3000'))
     await svc.start()
     expect(fake.calls).toHaveLength(1)
@@ -174,46 +167,45 @@ describe('CoreAdvertiser', () => {
     expect(fake.end).not.toHaveBeenCalled()
   })
 
-  it('updates auth when the API key changes, and id when hald reports', async () => {
+  it('updates id when hald reports, and nothing else', async () => {
     const { svc, store, events, fake, report } = setup({ system: null, env: { HAL_UNIT_ID: undefined } })
     await svc.start()
     expect(fake.calls[0]?.txt).toEqual({ id: 'seedypod', v: 'dev@abc1234', auth: '0' })
 
+    store.settings.update({ apiKey: 'k' })
     events.emit({ kind: 'mutation', path: 'settings' })
     expect(fake.txts).toHaveLength(0)
 
-    store.settings.update({ apiKey: 'k' })
-    events.emit({ kind: 'mutation', path: 'settings' })
-    expect(fake.txts.at(-1)).toEqual({ id: 'seedypod', v: 'dev@abc1234', auth: '1' })
-
     const s = unit('gardyn-77')
     report(s)
-    events.emit({ kind: 'mutation', path: 'grow' })
     events.emit({ kind: 'hal', event: { type: 'availability', online: true } })
-    expect(fake.txts).toHaveLength(1)
+    expect(fake.txts).toHaveLength(0)
     events.emit({ kind: 'hal', event: { type: 'system', system: s } })
-    expect(fake.txts.at(-1)).toEqual({ id: 'gardyn-77', v: 'dev@abc1234', auth: '1' })
+    events.emit({ kind: 'hal', event: { type: 'system', system: s } })
+    expect(fake.txts).toEqual([{ id: 'gardyn-77', v: 'dev@abc1234', auth: '0' }])
   })
 
-  it('logs a failed TXT update and retries on the next change', async () => {
-    const { svc, store, events, fake, log } = setup()
+  it('logs a failed TXT update and retries on the next report', async () => {
+    const { svc, events, fake, log, report } = setup()
     await svc.start()
+    const s = unit('gardyn-77')
+    report(s)
     fake.fail.update = new Error('not announced')
-    store.settings.update({ apiKey: 'k' })
-    events.emit({ kind: 'mutation', path: 'settings' })
+    events.emit({ kind: 'hal', event: { type: 'system', system: s } })
     expect(log).toHaveBeenCalledWith('mdns: TXT update failed: not announced')
     fake.fail.update = null
-    events.emit({ kind: 'mutation', path: 'settings' })
-    expect(fake.txts).toEqual([{ id: 'gardyn-1a2b3c4d', v: 'dev@abc1234', auth: '1' }])
+    events.emit({ kind: 'hal', event: { type: 'system', system: s } })
+    expect(fake.txts).toEqual([{ id: 'gardyn-77', v: 'dev@abc1234', auth: '0' }])
   })
 
-  it('says goodbye on stop and stops following settings', async () => {
-    const { svc, store, events, fake } = setup()
+  it('says goodbye on stop and stops following hald', async () => {
+    const { svc, events, fake, report } = setup()
     await svc.start()
     await svc.stop()
     expect(fake.end).toHaveBeenCalledTimes(1)
-    store.settings.update({ apiKey: 'k' })
-    events.emit({ kind: 'mutation', path: 'settings' })
+    const s = unit('gardyn-77')
+    report(s)
+    events.emit({ kind: 'hal', event: { type: 'system', system: s } })
     expect(fake.txts).toHaveLength(0)
     await svc.stop()
     expect(fake.end).toHaveBeenCalledTimes(1)

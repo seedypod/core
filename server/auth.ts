@@ -2,11 +2,12 @@ import type { MiddlewareHandler } from 'hono'
 import type { Store } from '../src/store/types'
 
 /**
- * Optional API key (Phase 8.2). LAN-only trust is the default (ADR-0012):
- * with no key configured every request passes. When settings.apiKey is set,
- * non-loopback requests to /api/* must carry it as `X-API-Key` or
- * `Authorization: Bearer`. Loopback (the unit's own UI, cron, scripts) is
- * exempt, as in sleepypod and upstream garden-of-eden.
+ * Optional API key for MCP clients (Phase 8.2). LAN-only trust is the default
+ * (ADR-0012), and the web UI, tRPC, REST and WebSocket never ask for the key:
+ * browsers can't send it. When settings.apiKey is set, non-loopback requests
+ * to the routes this guards must carry it as `X-API-Key` or `Authorization:
+ * Bearer`. Loopback (cron, scripts) is exempt, as in sleepypod and upstream
+ * garden-of-eden.
  */
 export function apiKeyGuard(store: Store): MiddlewareHandler {
   return async (c, next) => {

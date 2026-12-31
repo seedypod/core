@@ -101,7 +101,7 @@ Authorization: Bearer <source token>
 ### Auth
 
 The same per-source token an external source posts readings with (ADR 0033),
-sent as a bearer token. The route sits ahead of the API-key guard and CORS, as
+sent as a bearer token. The route sits ahead of CORS, as
 `POST /api/readings` does: no cookies, no CORS headers, and the API key neither
 helps nor is needed. A revoked source reads nothing more. The LAN trust model
 of ADR 0012 stands: the token travels in clear over plain HTTP.

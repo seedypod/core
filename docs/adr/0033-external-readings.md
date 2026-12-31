@@ -26,7 +26,7 @@ that box, an ESPHome sensor, a Home Assistant automation or `curl`.
 
 Core already takes data from off-device sources the same way:
 `POST /api/analyses/results` (ADR 0019) authenticates with its own bearer
-token, ahead of the API-key guard.
+token.
 
 ## Decision
 

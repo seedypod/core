@@ -164,8 +164,7 @@ owner pipes it into bash. Signed releases (minisign or Sigstore, with the
 public key in the helper) would close that gap and are left for later.
 
 Anyone on the LAN can start an update, as they can restore a backup or run
-the pump (ADR 0012). The optional API key covers it like any other route.
-They can only choose the channel, never the source.
+the pump (ADR 0012). They can only choose the channel, never the source.
 
 ## Consequences
 

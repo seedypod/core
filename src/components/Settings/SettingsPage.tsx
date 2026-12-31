@@ -247,10 +247,10 @@ function SettingsForm({ s, coreVersion, coreHost, system, onSave, saving }: {
             <Row label="Keep analysis masks" sub="About 115 kB per photo. Off saves SD card space."><Toggle label="Keep analysis masks" on={!!d.analysisArtifacts} onChange={v => setD({ ...d, analysisArtifacts: v })} /></Row>
           </Section>
 
-          <Section id="api" title="API access" sub="Optional key for REST and MCP clients outside localhost">
+          <Section id="api" title="API access" sub="Optional key for MCP clients, and the token for results from other machines">
             <Row
               label="API key"
-              sub={generated.api ? 'Copy it now: it is hidden once saved' : s.hasApiKey ? 'Set. Clients off this network must send it.' : 'Not set. Only devices on your network can connect.'}
+              sub={generated.api ? 'Copy it now: it is hidden once saved' : s.hasApiKey ? 'Set. MCP clients must send it; the web UI and app don\'t need it.' : 'Not set. Any MCP client on your network can connect.'}
             >
               <TextField aria-label="API key" className="w-[180px]" type={generated.api ? 'text' : 'password'} value={str('apiKey')} onChange={v => setD({ ...d, apiKey: v })} placeholder={s.hasApiKey ? '••••••' : 'none'} />
               <Button
