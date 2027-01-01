@@ -1,3 +1,16 @@
+---
+type: "Decision record"
+title: "ADR 0037: Temporary SSH on Seedypod OS"
+description: "Use a QR code shown to the upper camera to authorize a short diagnostic shell without removing the microSD card."
+status: "draft"
+generated: {"by": "openai/codex", "at": "2027-01-01T22:52:21+00:00"}
+sources:
+  - resource: "./0026-web-update.md"
+    title: "ADR 0026: Web update"
+  - resource: "../INSTALLATION.md"
+    title: "Installation and temporary SSH"
+---
+
 # Temporary SSH on Seedypod OS
 
 Status: proposed
