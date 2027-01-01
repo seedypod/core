@@ -38,6 +38,18 @@ function rig(initial: Partial<HalSnapshot['sensors']> = {}, fedAt = '2026-11-07T
 const active = (store: MemoryStore) => store.alerts.list({ activeOnly: true }).map(a => a.kind).sort()
 
 describe('chore alerts (ADR-0029)', () => {
+  it('clears an obsolete germination refill reminder without logging a refill and raises a low reserve', () => {
+    const { store, care, set } = rig({ water_level_pct: level(42), water_distance: { ...level(13.72), unit: 'cm' } })
+    store.grow.start(T)
+    store.alerts.raise('chore_top_off', 'Fill it', T)
+    care.tick()
+    expect(active(store)).not.toContain('chore_top_off')
+    expect(store.tankActions.list({ limit: 10 }).map(a => a.kind)).toEqual(['feed'])
+    set({ water_level_pct: level(42), water_distance: { ...level(15.2), unit: 'cm' } })
+    care.tick()
+    expect(active(store)).toContain('chore_top_off')
+  })
+
   it('raises an alert only when a reading makes a chore due, and clears it when the reading recovers', () => {
     const { store, care, set } = rig({ water_level_pct: level(40), ec: { ts: T, value: 0.8, unit: 'mS/cm', quality: 'good' } })
     const out = care.tick()

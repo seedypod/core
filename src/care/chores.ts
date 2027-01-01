@@ -15,6 +15,8 @@ import { type Catalog, findPlant, plantFacts } from '../plants/catalog'
 import { catalogFor } from '../plants/custom'
 import type { Pod, Store, TankActionKind } from '../store/types'
 import { CITE, type Citation, type CropGroup, EC_TARGETS, FRUITING_FOR_FAST_REFRESH, REFRESH_DAYS, REFRESH_FRUITING_DAYS, SPROUT_DOSE_DAYS, TANK_MIN_PCT, TOP_OFF_DAYS } from './knowledge'
+import { protocolState } from './protocol'
+import { readTower } from './tower'
 import { waterTopOff } from './topOff'
 
 export const CHORE_IDS = ['thin', 'trim_roots', 'top_off', 'refresh', 'feed', 'clean'] as const
@@ -180,11 +182,39 @@ function fullTank(store: Store, perGallon: number): string {
   return `${tsp(perGallon * litres / L_PER_GAL)} for a full ${volume(store, litres)} tank`
 }
 
+// Advisory headroom only. The hardware daemon owns the pump cutoff.
+const RESERVE_CM = 1
+
 function topOff(store: Store, snap: HalSnapshot, now: Date, planted: Pod[]): Chore {
   const kinds: TankActionKind[] = ['top_off', 'refresh']
   const done = lastDone(store, kinds)
   const c = { id: 'top_off' as const, title: TITLE.top_off, lastDoneAt: done ? iso(done.at) : null, doneKind: 'top_off' as const }
   const { reading, why } = trusted(snap, 'water_level_pct', now)
+  // The cycle label can outlive germination. Respect protocol holds and advances.
+  const cycle = store.grow.current()
+  const stage = cycle && protocolState(readTower(store), now).stage?.id
+  const germinating = cycle?.stage === 'germination' && stage === 'germination'
+  const seedlings = (stage === 'seedlings' && cycle?.stage === 'germination')
+    || (cycle?.stage === 'seedling' && (stage === 'seedlings' || stage === 'germination'))
+  if (germinating || seedlings) {
+    const gap = trusted(snap, 'water_distance', now).reading
+    const cutoff = snap.system?.limits.waterLowCm
+    const pump = snap.actuators.pump
+    const base = { ...c, title: 'Check the tank', citations: [CITE.plantFood], dueAt: null }
+    const idle = pump?.on === false && !pump.fault && !snap.alerts.water_low?.active && !snap.alerts.pump_fault?.active
+    if (idle && gap?.unit === 'cm' && gap.value > 0 && cutoff != null) {
+      const readings = [asReading('water_distance', gap)]
+      if (cutoff - gap.value <= RESERVE_CM) return { ...base, basis: 'reading', readings, state: 'due', dueAt: now.toISOString(), reason: 'Water near the pump cutoff. Check the tank and intake before watering.' }
+      if (germinating) return { ...base, basis: 'reading', readings, state: 'ok', reason: 'No routine top-off during germination. Check the water level when most sprouts emerge.' }
+    }
+    if (reading && reading.value < TANK_MIN_PCT) {
+      const reason = germinating
+        ? 'Tank estimate below half during germination: check the water level by eye before adding water.'
+        : 'Tank estimate below half: check the water level and sprout feeding plan before adding water.'
+      return settle({ ...base, basis: 'reading', readings: [asReading('water_level_pct', reading)], state: 'due', dueAt: now.toISOString(), reason }, done, now)
+    }
+    if (germinating) return { ...base, basis: 'timeline', readings: [], state: 'unknown', reason: 'Cannot confirm water reserve during germination. Check the tank by eye.' }
+  }
   if (!reading) {
     return onCalendar({ ...c, citations: [CITE.tankCadence] }, { every: TOP_OFF_DAYS, from: anchor(store, kinds, planted), now, why: `Calendar guess, ${why}`, rule: `Gardyn tops off every ${TOP_OFF_DAYS} d.`, none: 'nothing logged or planted to count from.' })
   }
