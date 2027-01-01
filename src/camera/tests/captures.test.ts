@@ -25,7 +25,7 @@ function rig(still: (camera: 'upper' | 'lower') => Uint8Array | Error) {
   const analysis = { enqueue: (c: { id: string }) => void enqueued.push(c.id), removeArtifacts: async () => undefined }
   const svc = new CaptureService({ hal, store, sink: new MemorySink(), minBytes: 1024, analysis })
   const detail = () => store.alerts.list({ activeOnly: true }).find(a => a.kind === 'camera_missing')?.detail
-  return { store, svc, enqueued, detail }
+  return { store, hal, svc, enqueued, detail }
 }
 
 /**
@@ -401,6 +401,141 @@ describe('CaptureService schedule', () => {
     }
     return { ...r, bad, taken }
   }
+
+  it('holds one pair across boot and missed ticks without counting watering as a failure', async () => {
+    const { svc, hal, taken, detail } = scheduled()
+    await hal.setActuator('pump', { on: true, durationS: 900 })
+    svc.start(5)
+    await vi.advanceTimersByTimeAsync(11 * MIN)
+    expect(taken).toEqual({ upper: 0, lower: 0 })
+    expect(detail()).toBeUndefined()
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await vi.advanceTimersByTimeAsync(4 * MIN)
+    expect(taken).toEqual({ upper: 2, lower: 2 })
+    svc.stop()
+  })
+
+  it('checks again between cameras and never starts two stills together', async () => {
+    const { svc, hal, taken } = scheduled()
+    const upper = Promise.withResolvers<Uint8Array>()
+    const capture = vi.spyOn(hal, 'captureStill').mockReturnValueOnce(upper.promise)
+    svc.start(60)
+    await hal.setActuator('pump', { on: true, durationS: 60 })
+    await hal.setActuator('pump', { on: false })
+    expect(capture.mock.calls).toEqual([['upper']])
+    await hal.setActuator('pump', { on: true, durationS: 60 })
+    upper.resolve(frame())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(capture).toHaveBeenCalledTimes(1)
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(taken.lower).toBe(1)
+    expect(capture).toHaveBeenCalledTimes(2)
+    svc.stop()
+  })
+
+  it('waits for an online, known pump state unless the unit has no pump', async () => {
+    vi.useFakeTimers({ now: T0 })
+    const { svc, hal, asked, reports } = unit(() => ['upper'])
+    const snap = hal.snapshot()
+    hal.snapshot = () => snap
+    snap.online = false
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toEqual([])
+    snap.online = true
+    delete snap.actuators.pump
+    reports()
+    expect(asked).toEqual([])
+    if (snap.system) snap.system.caps.actuators = ['light']
+    reports()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toEqual(['upper'])
+    svc.stop()
+  })
+
+  it('the camera discovery timeout never assumes a missing pump is off', async () => {
+    vi.useFakeTimers({ now: T0 })
+    let cameras: Array<'upper' | 'lower'> | null = null
+    const { svc, hal, asked, reports } = unit(() => cameras)
+    const snapshot = hal.snapshot.bind(hal)
+    hal.snapshot = () => ({ ...snapshot(), actuators: {} })
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(asked).toEqual([])
+    cameras = ['upper']
+    reports()
+    expect(asked).toEqual([])
+    hal.snapshot = snapshot
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(asked).toEqual(['upper'])
+    svc.stop()
+  })
+
+  it('a new slot replaces a deferred retry without duplicating the still', async () => {
+    const { svc, hal, bad, taken } = scheduled()
+    bad.add('upper')
+    svc.start(5)
+    await vi.advanceTimersByTimeAsync(MIN)
+    bad.clear()
+    await hal.setActuator('pump', { on: true, durationS: 300 })
+    await vi.advanceTimersByTimeAsync(4 * MIN)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(4 * MIN)
+    expect(taken).toEqual({ upper: 2, lower: 2 })
+    svc.stop()
+  })
+
+  it('resumes a blocked retry at the same attempt, then uses the next delay', async () => {
+    const { svc, hal, bad, taken } = scheduled()
+    bad.add('upper')
+    svc.start(60)
+    await vi.advanceTimersByTimeAsync(MIN)
+    await hal.setActuator('pump', { on: true, durationS: 300 })
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect(taken.upper).toBe(1)
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(5 * MIN - 1)
+    expect(taken.upper).toBe(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(taken).toEqual({ upper: 3, lower: 1 })
+    svc.stop()
+  })
+
+  it('a manual still satisfies only its own camera and stop discards deferred work', async () => {
+    const { svc, hal, taken } = scheduled()
+    await hal.setActuator('pump', { on: true, durationS: 300 })
+    svc.start(60)
+    await svc.capture('upper')
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    await hal.setActuator('pump', { on: true, durationS: 60 })
+    await svc.captureAll()
+    svc.stop()
+    await hal.setActuator('pump', { on: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([true, false])('changing the interval retires an in-flight pair (success: %s)', async (ok) => {
+    const { svc, hal, taken } = scheduled()
+    const first = Promise.withResolvers<Uint8Array>()
+    vi.spyOn(hal, 'captureStill').mockReturnValueOnce(first.promise)
+    svc.start(60)
+    svc.start(30)
+    if (ok) first.resolve(frame())
+    else first.reject(new Error('camera lost'))
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    expect(taken).toEqual({ upper: 1, lower: 1 })
+    expect(vi.getTimerCount()).toBe(1)
+    svc.stop()
+  })
 
   it('retries a failed camera on its own and stores the still at the time it was taken', async () => {
     const { svc, store, bad, taken, detail } = scheduled({ lastStillAgoMin: 5 })
