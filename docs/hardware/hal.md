@@ -664,9 +664,10 @@ matched the commanded duty, fades ran smoothly, and the level held across
 `hald` restarts and reboots; both UVC cameras took stills. The pump has watered
 that tower on schedule since November, its current was traced wet and dry on
 2026-11-16 (0.93 A against 0.55–0.71 A), and the ultrasonic level follows the
-tank. seedypod is also validated on a Gardyn Home 4.0 (2026-12-31).
+tank. A single press of the button switches the light. Owners also run
+seedypod on a Gardyn Home 4.0 (reported 2026-12-31).
 
-Still unverified on a unit: the button, and recovery from a hang by the
+Still unverified on a unit: the button's other presses, and recovery from a hang by the
 [watchdog](#watchdog) and the pump-off script, which are tested against a fake
 notify socket and stub GPIO tools. The cameras' USB hub comes up on only some boots
 ([handoff](../HANDOFF.md#the-usb-hub-the-one-open-fault)). The

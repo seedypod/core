@@ -2,7 +2,8 @@
 
 ## 2026-12-31
 
-- **Update**: seedypod is validated on a Gardyn Home 3.0 and 4.0. [Hardware map](hardware/pin-map.md), [HAL](hardware/hal.md#verification-status), [Maintenance](MAINTENANCE.md), [Handoff](HANDOFF.md) and the [plan](implementation-plan.md) no longer say the pump and water level are untested, and the guides are `stable`. Still open: the button, hang recovery on a unit, and the camera hub.
+- **Update**: seedypod is validated on a Gardyn Home 3.0 and 4.0. [Hardware map](hardware/pin-map.md), [HAL](hardware/hal.md#verification-status), [Maintenance](MAINTENANCE.md), [Handoff](HANDOFF.md) and the [plan](implementation-plan.md) no longer say the pump and water level are untested, and the guides are `stable`. Still open: hang recovery on a unit, and the camera hub.
+- **Update**: [Hardware map](hardware/pin-map.md#model-detection) and [Installation](INSTALLATION.md#which-pi) say how the Home 4.0 differs from the 3.0: a Pi Zero 2 W and a different pump connector. The button is checked: a press switches the light.
 
 ## 2026-12-19
 
