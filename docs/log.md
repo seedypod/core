@@ -1,5 +1,9 @@
 # Docs update log
 
+## 2026-12-31
+
+- **Update**: seedypod is validated on a Gardyn Home 3.0 and 4.0. [Hardware map](hardware/pin-map.md), [HAL](hardware/hal.md#verification-status), [Maintenance](MAINTENANCE.md), [Handoff](HANDOFF.md) and the [plan](implementation-plan.md) no longer say the pump and water level are untested, and the guides are `stable`. Still open: the button, hang recovery on a unit, and the camera hub.
+
 ## 2026-12-19
 
 - **Update**: [External sources](EXTERNAL_SOURCES.md#connect-the-sensorpod-box), [Adding a probe](SENSORS.md#external-sources) and [Feeding](FEEDING.md#with-seedypod) point at sensorpod's own guides (connecting to seedypod, using the page) and its demo, now that it has documentation of its own.

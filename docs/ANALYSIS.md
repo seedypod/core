@@ -2,7 +2,7 @@
 type: "Guide"
 title: "Capture analysis"
 description: "How the unit scores pods from camera stills, how to compare analysers, export a dataset, mirror photos off the unit, and plug in an off-device analyser."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/opus-5.5", "at": "2026-10-31T12:00:00+00:00"}
 sources: [{"resource": "/adr/0019-pluggable-capture-analysis.md", "title": "ADR 0019: Pluggable capture analysis"}, {"resource": "/PRIVACY.md", "title": "Privacy"}]
 ---

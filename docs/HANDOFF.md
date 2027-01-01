@@ -24,7 +24,7 @@ Updated 2026-10-31 after the move to `github.com/seedypod/core` (from `ng/leafyp
 
 **Simulated Phase 1 done:** [`pnpm test:sim-bringup`](hardware/sim-bringup.md) runs the full stack against `hald --sim` over MQTT in CI (19 checks, including a backup → wipe → restore round trip). It caught a subscribe race that would have kept core from ever seeing a real `hald`.
 
-**Not done, needs hardware (Phase 1 / 2.10):** at this pause nothing had run on a real Gardyn. The pin map, I²C addresses, driver timing/CRCs, INA219 calibration, button/GPIO25 polarity, PWM overlay line, camera exposure and the install scripts' Raspberry Pi OS steps are all documented assumptions. **Status update (2026-11-09):** the bring-up in section 7 confirmed the install scripts and seedypod OS on Raspberry Pi OS trixie, the PWM overlay and light, the I²C sensors, GPIO25 (active low) and both cameras. INA219 calibration, the button and the water level against water are still unconfirmed, and the pump hasn't run. The checklist is in `docs/hardware/pin-map.md`; the per-driver list is at the end of `docs/hardware/hal.md`.
+**Not done, needs hardware (Phase 1 / 2.10):** at this pause nothing had run on a real Gardyn. The pin map, I²C addresses, driver timing/CRCs, INA219 calibration, button/GPIO25 polarity, PWM overlay line, camera exposure and the install scripts' Raspberry Pi OS steps are all documented assumptions. **Status update (2026-11-09):** the bring-up in section 7 confirmed the install scripts and seedypod OS on Raspberry Pi OS trixie, the PWM overlay and light, the I²C sensors, GPIO25 (active low) and both cameras. INA219 calibration, the button and the water level against water are still unconfirmed, and the pump hasn't run. **Status update (2026-12-31):** seedypod is validated on a Gardyn Home 3.0 and 4.0. On the 3.0 the pump waters on schedule, its current was traced wet and dry, and the water level follows the tank; the button is still unchecked. The checklist is in `docs/hardware/pin-map.md`; the per-driver list is at the end of `docs/hardware/hal.md`.
 
 **Known deliberate limits:** `hald` MQTT is plain TCP (LAN-only); over-temp uses a single threshold plus the GPIO25 line (latch provides anti-flap); the Next.js memory spike (plan 0.0) was not run — the plan is built on the Hono/Vite outcome.
 
@@ -73,7 +73,7 @@ First run on real hardware: a Gardyn 3.0, Pi Zero W Rev 1.1, unit `gardyn-db753a
 
 ### Where it stands
 
-- The unit runs the OS image from `dev-latest`, built at #106, on a 64 GB card. Its login is `seedypod`, and it sits on a separate IoT network at `192.168.2.177`. Later `dev` changes such as #117 aren't on it yet. The tank is empty, so the pump has never run.
+- The unit runs the OS image from `dev-latest`, built at #106, on a 64 GB card. Its login is `seedypod`, and it sits on a separate IoT network at `192.168.2.177`. Later `dev` changes such as #117 aren't on it yet. The tank was empty at the time, so the pump had not run yet.
 - **Open:** #118, bounded automatic reboot when the hub is missing, reviewed at `677377f`, with `codecov/patch` still pending. Hold it until the hub question below is settled. The persistent boot log is written and passing on top of it in the `camera-fix` agent's worktree, unopened.
 - **Release:** `main` is far behind `dev`, and its installer has no ARMv6 path, so a Zero W needs the `dev` commands until `dev` is released. The release is the owner's call.
 
@@ -95,7 +95,7 @@ Fades, slider taps (touch emulation), port 80, login logo, Database page, Re-run
 
 Bugs only the unit could show: the over-temp line reads active low; a first PWM open after boot hit `Permission denied` because udev is slow, so the light was lost until a restart; and fswebcam re-encodes torn frames into valid JPEGs, so only the raw frame shows damage.
 
-Not yet tested, because the tank is still empty: the water-level reading against water, and the first pump run, with its pump-power reading and dry-run cutoff. Don't run the pump dry. The power-up light flicker is also unexplained: note when it happens.
+Not yet tested at the time, because the tank was still empty (both have since been done, see the 2026-12-31 update in [section 1](#1-what-exists)): the water-level reading against water, and the first pump run, with its pump-power reading and dry-run cutoff. Don't run the pump dry. The power-up light flicker is also unexplained: note when it happens.
 
 ### The USB hub: the one open fault
 
@@ -176,8 +176,9 @@ mounted. Do not count it as demonstrated spontaneous recovery.
 - If that does not settle the fault, continue the physical checks from section 7:
   live USB-A replug on a failed boot, a known-good OTG lead, hub supply/data-line
   measurements, and comparison with another host or the stock card.
-- The tank is still empty. No pump command was issued; filled-tank sensor and
-  bounded pump testing remain outstanding.
+- The tank was still empty at the time, so no pump command was issued. Filled-tank
+  sensor and bounded pump testing have since been done (2026-12-31 update in
+  [section 1](#1-what-exists)).
 
 Raw per-boot JSON (kernel and recovery logs, firmware settings, voltage, USB
 inventory and HAL state), the controller and summary are saved off-repo in

@@ -1,5 +1,9 @@
 # Knowledge update log
 
+## 2026-12-31
+
+- **Update**: [Gardyn hardware map](hardware/gardyn-hardware-map.md): the pump, its power and the water level are measured on our 3.0; seedypod is validated on a Home 4.0 too.
+
 ## 2026-12-10
 
 - **Creation**: [Basil and pests](plants/basil-pests.md): basil helped greenhouse aphid control by feeding predatory lacewings and raised parasitism in an orchard without cutting damage; nothing shows it repels pests in an indoor tower, and basil gets aphids itself.

@@ -2,7 +2,7 @@
 type: "Guide"
 title: "Autopilot"
 description: "Rules that react to readings: build one, read it back in plain English, backtest it, arm it, and see why it acted; how the light decides between you, Autopilot and the schedule."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/opus-5.5", "at": "2026-10-31T16:00:00+00:00"}
 sources: [{"resource": "/adr/0020-autopilot-reactive-automations.md", "title": "ADR 0020: Autopilot — reactive automations"}, {"resource": "/adr/0009-pump-safety-guard.md", "title": "ADR 0009: Pump safety guard"}, {"resource": "/adr/0014-auto-dosing-safety.md", "title": "ADR 0014: Auto-dosing safety"}]
 ---

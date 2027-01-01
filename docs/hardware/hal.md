@@ -2,7 +2,7 @@
 type: "Reference"
 title: "hald — the hardware daemon"
 description: "Configuring, running and talking to hald: hal.toml, MQTT topics, Home Assistant entities, HTTP endpoints, state file, install and operations."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/fable-5.1", "at": "2026-10-30T22:29:21-07:00"}
 sources: [{"resource": "../adr/0007-hal-contract.md", "title": "ADR 0007: HAL contract v1 (topic table is authoritative)"}, {"resource": "../adr/0009-pump-safety-guard.md", "title": "ADR 0009: Pump safety guard and latched faults"}, {"resource": "./pin-map.md", "title": "Gardyn hardware map"}, {"resource": "https://www.home-assistant.io/integrations/mqtt/", "title": "Home Assistant MQTT integration (discovery payload keys)"}]
 ---
@@ -661,11 +661,13 @@ Everything here is tested on the simulator and against a local Mosquitto.
 On a real Gardyn 3.0 (Pi Zero W, from 2026-11-06), `hald --features hardware`
 ran with MQTT and its I²C sensors answered; the light's hardware PWM on GPIO18
 matched the commanded duty, fades ran smoothly, and the level held across
-`hald` restarts and reboots; both UVC cameras took stills. Still **unverified
-on a unit**, because its tank is empty: the pump driver, the INA219 pump-power
-calibration and dry-run detection, and the ultrasonic level against water. The
-[watchdog](#watchdog) and the pump-off script are tested against a fake notify
-socket and stub GPIO tools, not yet on a unit. The
-button is unverified too, and the cameras' USB hub comes up on only some boots
+`hald` restarts and reboots; both UVC cameras took stills. The pump has watered
+that tower on schedule since November, its current was traced wet and dry on
+2026-11-16 (0.93 A against 0.55–0.71 A), and the ultrasonic level follows the
+tank. seedypod is also validated on a Gardyn Home 4.0 (2026-12-31).
+
+Still unverified on a unit: the button, and recovery from a hang by the
+[watchdog](#watchdog) and the pump-off script, which are tested against a fake
+notify socket and stub GPIO tools. The cameras' USB hub comes up on only some boots
 ([handoff](../HANDOFF.md#the-usb-hub-the-one-open-fault)). The
 [hardware map](pin-map.md) has the per-row status.

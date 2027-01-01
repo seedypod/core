@@ -2,7 +2,7 @@
 type: "Guide"
 title: "Feeding and water quality"
 description: "What to put in the tank and when, Gardyn's way or with another nutrient such as MaxiGro, the pH and EC to aim for, and how a probe and Autopilot replace guesswork."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/opus-5.5", "at": "2026-11-09T11:30:00+00:00"}
 sources: [{"resource": "https://github.com/seedypod/core/blob/dev/knowledge/nutrients/gardyn-feeding-guidance.md", "title": "Knowledge: Gardyn feeding guidance"}, {"resource": "https://github.com/seedypod/core/blob/dev/knowledge/nutrients/community-nutrients.md", "title": "Knowledge: Community nutrients"}, {"resource": "/SENSORS.md", "title": "Adding a probe"}, {"resource": "/AUTOPILOT.md", "title": "Autopilot"}]
 ---

@@ -2,7 +2,7 @@
 type: "Guide"
 title: "External sources"
 description: "Readings from a device off the unit: what an external source is, the Sensors screen's list and dialogs step by step, how a device posts pH, EC and water temperature with its token, how long a reading counts, the chart against the light and pump, connecting the sensorpod box, and what to check when nothing arrives."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/fable-5.2", "at": "2026-12-19T04:30:00+00:00"}
 sources: [{"resource": "/adr/0033-external-readings.md", "title": "ADR 0033: Readings from external sources"}, {"resource": "/adr/0034-events.md", "title": "ADR 0034: Events for charts"}, {"resource": "/adr/0035-pump-run-hints.md", "title": "ADR 0035: Telling a source when the pump runs"}, {"resource": "/adr/0036-top-off-detection.md", "title": "ADR 0036: Recognising a top-off in the EC readings"}, {"resource": "https://github.com/seedypod/sensorpod", "title": "seedypod/sensorpod: the standalone pH and EC box"}, {"resource": "https://github.com/seedypod/core/blob/dev/src/components/Sensors/ExternalSources.tsx", "title": "src/components/Sensors/ExternalSources.tsx: the External sources list and its dialogs"}, {"resource": "https://github.com/seedypod/core/blob/dev/src/hardware/readings.ts", "title": "src/hardware/readings.ts: how a posted batch is checked and taken"}, {"resource": "https://github.com/seedypod/sensorpod/blob/dev/docs/configuration.md", "title": "seedypod/sensorpod: configuration, the [[publishers]] and [[events]] blocks"}]
 ---
