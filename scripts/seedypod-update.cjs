@@ -764,6 +764,15 @@ async function apply() {
     const from = path.join(P.next, 'scripts', n)
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(helpers, n))
   }
+  // Only on Seedypod OS. Stage the fixed files before core can write them.
+  const ssh = path.join(helpers, 'ssh')
+  if (isRoot && acct.user === 'seedypod-core' && fs.existsSync('/var/lib/seedypod-image/unit.env') && fs.existsSync(path.join(P.next, 'scripts/ssh/install'))) {
+    fs.mkdirSync(ssh, { mode: 0o700 })
+    for (const name of ['install', 'seedypod-ssh', 'sshd_config', 'seedypod-ssh.service']) {
+      fs.copyFileSync(path.join(P.next, 'scripts/ssh', name), path.join(ssh, name))
+    }
+    fs.copyFileSync(path.join(P.next, 'server/dist/ssh-camera.cjs'), path.join(ssh, 'ssh-camera.cjs'))
+  }
   const halOnline = !!(await coreAnswer())?.halOnline
 
   // 2. Swap, keeping what it replaces in <prefix>.previous.
@@ -846,6 +855,14 @@ async function apply() {
     }
     catch (e) {
       log(`couldn't refresh ${n}: ${e.message}`)
+    }
+  }
+  if (fs.existsSync(ssh)) {
+    try {
+      execFileSync('/bin/bash', [path.join(ssh, 'install')], { timeout: 15000 })
+    }
+    catch {
+      log('could not install temporary SSH')
     }
   }
   refreshLogin(helpers)

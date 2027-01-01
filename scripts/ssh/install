@@ -1,0 +1,19 @@
+#!/bin/bash
+# Only Seedypod OS has the dedicated core identity and local camera contract.
+set -euo pipefail
+cd "$(dirname "$0")"
+[[ $(id -u) = 0 && -x /usr/sbin/sshd && -x /usr/local/bin/node ]]
+id seedypod-core >/dev/null
+install -d -o root -g root -m 0755 /usr/local/lib/seedypod
+install -o root -g root -m 0644 ssh-camera.cjs /usr/local/lib/seedypod/
+install -o root -g root -m 0644 seedypod-ssh.service /etc/systemd/system/
+install -o root -g root -m 0644 sshd_config /usr/local/lib/seedypod/
+install -o root -g root -m 0755 seedypod-ssh /usr/local/sbin/
+rules=$(mktemp)
+trap 'rm -f "$rules"' EXIT
+for action in status begin scan stop; do
+  echo "seedypod-core ALL=(root) NOPASSWD: /usr/local/sbin/seedypod-ssh $action"
+done > "$rules"
+visudo -cf "$rules" >/dev/null
+install -o root -g root -m 0440 "$rules" /etc/sudoers.d/seedypod-ssh
+if [[ -d /run/systemd/system ]]; then systemctl daemon-reload; fi

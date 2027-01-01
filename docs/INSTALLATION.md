@@ -156,6 +156,39 @@ password or key, and `sudo` asks for that password. Any name works, `seedypod`
 included, because `hald` and core have accounts of their own, `seedypod-hal` and
 `seedypod-core`, which nobody logs in to.
 
+### Temporary SSH for diagnostics
+
+On seedypod OS with the pairing helper and an upper camera, you can get a
+15-minute shell without a login on the card. The regular SSH service, existing
+accounts and keys stay as they are. Use this only on a trusted LAN with
+controlled physical access to the tower.
+
+1. On your trusted computer, have an Ed25519 public key and the
+   `qrencode` command ready. Use a trusted checkout of seedypod core.
+2. In **Settings → Temporary SSH**, select **Start pairing**. Within two
+   minutes, run `scripts/ssh/pair CODE ~/.ssh/id_ed25519.pub` from the
+   checkout with the displayed code in place of `CODE`. Only present a QR
+   you generated yourself. Never upload or show a private key.
+3. Hold the QR in view of the upper camera and choose **Scan upper camera**.
+   If watering is running, wait until it ends. A scan reads a fresh frame
+   without adding it to your gallery. Scheduled photos continue as usual.
+4. Compare the key fingerprint with the one the tool printed. Connect with
+   `ssh -p 2222 seedypod-diag@seedypod.local`. Use your unit's address if
+   name resolution fails. Verify the host fingerprint against a trusted
+   record where available. The HTTP page alone cannot authenticate a host.
+5. Choose **End access** when finished. The service stops automatically
+   after 15 minutes. Rebooting also drops the key.
+
+This account has no sudo or forwarding. It is an interactive shell, so it
+can still read world-readable files and reach services. Anyone on the LAN
+can request or cancel a scan, see the challenge, or stop access. The challenge
+is public. The upper camera must see the matching key and challenge together.
+Anyone able to present their own QR at the camera could enroll their own key.
+
+If the Settings card is missing, an older image may still be using the previous updater.
+The first update replaces the updater. The next compatible release installs the
+helper. The simulator and split-host installations do not offer this feature.
+
 ### No login on the card
 
 The unit works without one: all of it is in the app, and `pi` stays locked. To get a

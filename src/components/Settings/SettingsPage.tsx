@@ -10,6 +10,7 @@ import { SubNav } from '@/src/components/ds/layout'
 import { HomeKitSection } from '@/src/components/Settings/HomeKitSection'
 import { NotificationsSection } from '@/src/components/Settings/NotificationsSection'
 import { Row, Section } from '@/src/components/Settings/Section'
+import { SshSection } from '@/src/components/Settings/SshSection'
 import { UpdateSection } from '@/src/components/Settings/UpdateSection'
 import type { inferRouterOutputs } from '@trpc/server'
 import type { AppRouter } from '@/src/server/routers/app'
@@ -315,6 +316,7 @@ function SettingsForm({ s, coreVersion, coreHost, system, onSave, saving }: {
 
           <Section id="wifi" title="Wi-Fi" sub="Hold the unit's button for 10 s to open a setup hotspot" right={<Link to="/wifi" className="text-[13px] text-fg underline-offset-2 hover:underline">Change network</Link>} />
 
+          <SshSection />
           <UpdateSection version={coreVersion} />
 
           <section id="about" aria-label="About" className="grid scroll-mt-7 grid-cols-2 gap-4 min-[600px]:grid-cols-3 rounded-[14px] border border-line bg-surface px-5 py-[18px]">

@@ -1,3 +1,4 @@
+import type { sshAccess } from '../ssh/client'
 import type { HalClient } from '../hardware/types'
 import type { LightArbiter } from '../control/light'
 import type { EventBus } from '../lib/eventBus'
@@ -48,6 +49,7 @@ export interface Context {
   restore?: RestoreClient
   /** Runs the root update helper (ADR-0026); on the unit only. */
   update?: UpdateClient
+  ssh?: typeof sshAccess
   /** hald's boot log, or null if it hasn't written one; on the unit only. */
   bootLog?: () => Promise<string | null>
   /** The HomeKit bridge (ADR 0023); node hosts only, off until enabled in Settings. */

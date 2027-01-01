@@ -63,6 +63,7 @@ export interface CoreOptions {
   restore?: RestoreClient
   /** Updates core and hald through the root helper (ADR-0026); node hosts only. */
   update?: UpdateClient
+  ssh?: Context['ssh']
   /** Reads hald's boot log; node hosts only. */
   bootLog?: () => Promise<string | null>
   /** The SD card's write counter (ADR-0021); omitted off a Pi. */
@@ -118,7 +119,7 @@ export function createCore(o: CoreOptions): Core {
   const podCodes = new PodCodeService({ store: o.store, captures, reader: o.codeReader ?? null, log: m => console.warn(m), onRead: () => events.emit({ kind: 'mutation', path: 'podCodes' }) })
   const notifier = new Notifier({ store: o.store, events, now: o.now, fetch: o.notifyFetch, log: m => console.warn(m), lightSource: () => light.status().source })
   const boost = new PumpBoost({ store: o.store, events, now: o.now, fetch: o.notifyFetch, log: m => console.warn(m) })
-  const ctx: Context = { hal: o.hal, events, store: o.store, captures, analysis, podCodes, mirror: o.mirror, backup: o.backup, restore: o.restore, update: o.update, bootLog: o.bootLog, homekit: o.homekit, models: o.models, podvision: o.podvision, bridge: o.bridge, flash, notifier, boost, database: o.database, logging: o.logging, wifi, light, autopilot, version: o.version, host: o.host, now: o.now, clockTrusted: o.clockTrusted, clockSynced: o.clockSynced }
+  const ctx: Context = { hal: o.hal, events, store: o.store, captures, analysis, podCodes, mirror: o.mirror, backup: o.backup, restore: o.restore, update: o.update, ssh: o.ssh, bootLog: o.bootLog, homekit: o.homekit, models: o.models, podvision: o.podvision, bridge: o.bridge, flash, notifier, boost, database: o.database, logging: o.logging, wifi, light, autopilot, version: o.version, host: o.host, now: o.now, clockTrusted: o.clockTrusted, clockSynced: o.clockSynced }
   o.homekit?.attach(ctx)
   const recorder = new Recorder({ store: o.store, events, now: o.now })
   const retention = new TelemetryRetention({ store: o.store, now: o.now })

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Run on the trusted client. Only a public key goes into the QR.
+set -euo pipefail
+[[ $# = 2 && $1 =~ ^[0-9a-f]{24}$ && $2 = *.pub ]] || { echo "Usage: pair CODE PUBLIC_KEY.pub" >&2; exit 1; }
+read -r type key _ <"$2"
+[[ $type = ssh-ed25519 && $key =~ ^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]]
+ssh-keygen -lf "$2"
+printf 'seedypod-ssh:%s:%s %s' "$1" "$type" "$key" | qrencode -t ANSIUTF8
