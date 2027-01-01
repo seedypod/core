@@ -20,9 +20,9 @@ that's already running, or a board the image doesn't cover.
 ## Which Pi
 
 Open the base and read the board, or on the stock card run
-`cat /proc/device-tree/model`. Gardyn has shipped the original **Pi Zero W**
-(owners' reports; not yet confirmed on every model), and the Pi Zero 2 W is a
-drop-in upgrade. Both run hald and core on the unit; they differ in which Node
+`cat /proc/device-tree/model`. A Gardyn Home 3.0 has the original **Pi Zero W**,
+and a Home 4.0 has a **Pi Zero 2 W** (owners' reports; not yet confirmed on every
+model). The Zero 2 W is also a drop-in upgrade for a Zero W. Both run hald and core on the unit; they differ in which Node
 core runs on.
 
 | Board | OS | Node for core |

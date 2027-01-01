@@ -49,7 +49,7 @@ A Gardyn has a Raspberry Pi inside and a cloud subscription in front of it. seed
 - **Wi-Fi setup:** hold the button for 10 seconds to start a setup hotspot.
 - **SD card care:** logs and swap stay in RAM, a meter shows the card's writes per day, and nightly backups go to your bucket. A dead card is a reflash plus **Welcome → Restore from a backup**.
 
-> **Status:** validated on a Gardyn Home 3.0 and 4.0. The 3.0 (Pi Zero W) has run seedypod since 2026-11-06: both installers and seedypod OS, the grow light, scheduled watering, the water level, the sensors, both cameras with image analysis, HomeKit pairing and the web UI. Still open: its cameras' USB hub comes up on only some boots, and the button hasn't been checked. See the [bring-up notes](docs/HANDOFF.md#7-real-unit-bring-up-2026-11-06) and the [hardware map](docs/hardware/pin-map.md).
+> **Status:** validated on a Gardyn Home 3.0 and, by its owners, the 4.0. The 3.0 (Pi Zero W) has run seedypod since 2026-11-06: both installers and seedypod OS, the grow light, scheduled watering, the water level, the sensors, both cameras with image analysis, HomeKit pairing and the web UI. The button switches the light. Still open: the 3.0's camera USB hub comes up on only some boots. See the [bring-up notes](docs/HANDOFF.md#7-real-unit-bring-up-2026-11-06) and the [hardware map](docs/hardware/pin-map.md).
 
 ## Install
 

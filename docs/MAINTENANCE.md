@@ -342,7 +342,8 @@ Power the unit off at the wall before opening it.
   a new address, remove the old one and add the new one on the **Sensors**
   screen.
 - **Pump or light bar.** These are on the Gardyn board's connectors (see the
-  [hardware map](hardware/pin-map.md); the exact connectors are unverified).
+  [hardware map](hardware/pin-map.md); the 4.0's pump connector differs from
+  the 3.0's, and the exact connectors are unverified).
   Afterwards, run the pump once from the **Water** screen and watch the
   pump-power tile. Then set the light from the **Light** screen.
 

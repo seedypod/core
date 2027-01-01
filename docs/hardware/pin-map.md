@@ -12,8 +12,9 @@ sources: [{"resource": "https://github.com/iot-root/garden-of-eden", "title": "i
 **Status: seedypod is validated on a Gardyn Home 3.0 and a Home 4.0
 (2026-12-31).** The readings and dates on this page are from the 3.0, in use since
 2026-11-06: its grow light, pump, water level, I²C sensors, over-temp line and both
-cameras work. The button hasn't been checked on it, and its camera hub still
-[misses some boots](#known-issue-usb-hub-missing-at-boot).
+cameras work. A press of the button switches the light. Its camera hub still
+[misses some boots](#known-issue-usb-hub-missing-at-boot). Owners run the 4.0; how it
+differs is under [Model detection](#model-detection).
 Rows marked "upstream" come from
 [iot-root/garden-of-eden](https://github.com/iot-root/garden-of-eden)
 (`config.py`, `app/lib/hardware.py`, README). Rows marked "stock fw" match the
@@ -28,14 +29,14 @@ BCM numbering (not header pin numbers).
 | Grow light | PWM out | GPIO18 | 20 kHz hardware PWM (stock); upstream used 8 kHz. Verified 2026-11-06, Gardyn 3.0: duty matches at 100 % and 30 % | stock fw + unit |
 | Pump | GPIO out | GPIO24 | Stock drives it plain on/off (100 %), 5 min runs, ~10.6 W. seedypod does the same by default (`pump_max_duty = 100`: the pin held high, no PWM) and uses 50 Hz software PWM only below 100 %. Verified 2026-11-16, Gardyn 3.0: 0.93 A at 12.5 V in water at 100 %, with no brown-out. Upstream capped it at 30 % for brown-outs; a brown-out guard on the INA219's bus voltage (default below 10.8 V for 0.3 s) now stops the pump instead (ADR-0009, amended 2026-11-14). See below | stock fw + unit |
 | Water level | DYP-A01 ultrasonic | trigger GPIO26, echo GPIO19 | Stock: 30 µs trigger, 1 s timeout, keeps readings in 3–25 cm and takes the median of the last 6. In use on our 3.0, where a full tank reads 6.1 cm | stock fw + unit |
-| Button | GPIO in | GPIO13 | pull-up, active low, falling edge, 80 ms debounce (stock) | stock fw |
+| Button | GPIO in | GPIO13 | pull-up, active low, falling edge, 80 ms debounce (stock). A single press switches the light (maintainer, 2026-12-31) | stock fw + unit |
 | Over-temp alert | GPIO in | GPIO25 | PCT2075 OS output, **active low**: idle reads high on a real 3.0 (config register `0x00`, 32.6 °C). Stock requests a pull-down but the line still idles high; stock sets the over-temperature and hysteresis thresholds to 70 °C and only reports it | stock fw + unit |
 | PCB temperature | I²C | 0x48 PCT2075 | reads ~47 °C with the lights at 100 % | stock fw |
 | Pump power | I²C | 0x40 INA219 | 0.08 Ω shunt (stock calibration). Our 3.0 reads 0.93 A with the pump in water and 0.55–0.71 A dry, against 0.95 A on the pump's label | stock fw + unit |
 | Air temp + humidity | I²C | 0x5C AM2320 (Gardyn 1.0/2.0) · 0x38 DHT20 (3.0, Studio) | Stock tries AM2320, then DHT20; our 3.0 uses the DHT20. AM2320 needs a wake-up write before it ACKs | stock fw |
 | Upper camera | USB UVC | `/dev/seedypod/camera-upper` (udev, by USB port; `/dev/video0` fallback) | hub port `1-1.3`, confirmed with markers on our 3.0 | unit |
 | Lower camera | USB UVC | `/dev/seedypod/camera-lower` (udev, by USB port; `/dev/video2` fallback) | hub port `1-1.4`, confirmed with markers on our 3.0 | unit |
-| Controller | — | Pi Zero W (our 3.0) / Zero 2 W | microSD boot; stock runs it at `force_turbo=1`, `over_voltage=6` | stock fw |
+| Controller | — | Pi Zero W (our 3.0) / Zero 2 W (4.0) | microSD boot; stock runs it at `force_turbo=1`, `over_voltage=6` | stock fw |
 
 ## Tank and pump, from two weeks of stock logs
 
@@ -75,6 +76,10 @@ fixing it.
 
 DHT20 ACKs at 0x38 ⇒ Gardyn 3.0 or Studio; otherwise AM2320 ⇒ 1.0/2.0.
 Studio tank ≈ 4 gal, Home ≈ 5 gal / 30 pods.
+
+The Home 4.0 differs from the 3.0 in two known ways: a Pi Zero 2 W, and a different
+pump connector (maintainer, from owners running seedypod on one, 2026-12-31). No
+readings or diagnostics from a 4.0 are recorded here yet.
 
 ## Known failure modes (from upstream's issue tracker — these are our test cases)
 
