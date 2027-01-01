@@ -5,6 +5,7 @@ import { MemoryStore } from '../../store/memory'
 import type { TankActionKind } from '../../store/types'
 import { CHORE_IDS, chores, cropGroup, tankDropPerDay, trusted, tsp, type Chore, type ChoreId } from '../chores'
 import { CITE } from '../knowledge'
+import { advanceProtocol, holdProtocol } from '../protocol'
 
 const NOW = new Date('2026-11-09T12:00:00Z')
 const DAY = 86_400_000
@@ -48,6 +49,58 @@ describe('trusted readings', () => {
 })
 
 describe('top off', () => {
+  function germinating() {
+    const store = garden([['Arugula', 0]], 'seeded')
+    store.grow.start(ago(0))
+    const s = snap({ water_level_pct: read(42, '%'), water_distance: read(13.72, 'cm') })
+    s.actuators.pump = { on: false, level: 0, since: ago(0), fault: null, remainingS: null }
+    return { store, s }
+  }
+
+  it('defers routine top-offs with reserve, then follows an advance even before the grow label changes', () => {
+    const { store, s } = germinating()
+    expect(one(store, s, 'top_off')).toMatchObject({ state: 'ok', dueAt: null, readings: [{ sensor: 'water_distance' }] })
+    advanceProtocol(store, NOW)
+    expect(one(store, s, 'top_off')).toMatchObject({ state: 'due', reason: expect.stringContaining('sprout feeding') })
+    advanceProtocol(store, NOW)
+    expect(one(store, s, 'top_off').reason).toContain('to fill it')
+  })
+
+  it('respects a held germination stage and an explicit move out of germination', () => {
+    const { store, s } = germinating()
+    holdProtocol(store, NOW)
+    const later = new Date(NOW.getTime() + 10 * DAY)
+    for (const r of Object.values(s.sensors)) r.ts = later.toISOString()
+    expect(chores(store, s, later).find(c => c.id === 'top_off')?.state).toBe('ok')
+    store.grow.setStage('seedling')
+    for (const r of Object.values(s.sensors)) r.ts = ago(0)
+    expect(one(store, s, 'top_off').reason).toContain('sprout feeding')
+  })
+
+  it('still warns near the cutoff even with an optimistic percentage', () => {
+    const { store, s } = germinating()
+    s.sensors.water_distance = read(15, 'cm')
+    s.sensors.water_level_pct = read(75, '%')
+    expect(one(store, s, 'top_off')).toMatchObject({ state: 'due', reason: expect.stringContaining('pump cutoff') })
+  })
+
+  it('never suggests a calculated volume with uncertain reserve', () => {
+    const { store, s } = germinating()
+    const check = () => expect(one(store, s, 'top_off')).toMatchObject({ state: 'due', reason: expect.stringContaining('by eye') })
+    s.sensors.water_distance = read(13, 'cm', 'stale')
+    check()
+    delete s.sensors.water_distance
+    check()
+    s.sensors.water_distance = read(13, 'cm')
+    s.alerts.water_low = { kind: 'water_low', active: true, ts: ago(0), detail: '' }
+    check()
+    delete s.alerts.water_low
+    delete s.actuators.pump
+    check()
+    delete s.sensors.water_level_pct
+    expect(one(store, s, 'top_off').state).toBe('unknown')
+  })
+
   it('is due from a trusted tank level below half, with how fast it falls, citing the note', () => {
     const store = garden()
     tankSeries(store, 56, 8)
