@@ -297,6 +297,14 @@ describe('updating', () => {
     expect(String(status().error)).toMatch(/core did not answer within 1 s/)
     expect(existsSync(`${prefix}.previous`)).toBe(false)
     expect(existsSync(join(dir, 'sbin/seedypod-update'))).toBe(false)
+
+    // A previous attempt staged SSH, but this release has no pairing helper.
+    const stale = join(dir, 'work/downloads/helpers/ssh')
+    mkdirSync(stale, { recursive: true })
+    writeFileSync(join(stale, 'install'), 'touch "' + join(dir, 'stale-installed') + '"')
+    release(tree(NEW))
+    expect((await run('--now')).out).toMatchObject({ ok: true })
+    expect(existsSync(join(dir, 'stale-installed'))).toBe(false)
   })
 
   it('installs changed dependencies as core, and puts the old ones back if that fails', async () => {

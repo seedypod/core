@@ -7,7 +7,10 @@ umask 077
 install -d -m 0755 -o root -g root /run/seedypod-ssh
 cd /run/seedypod-ssh
 exec 9>lock
-flock -n 9 || exit 1
+case "$1" in
+  status|stop) flock -w 28 9 ;;
+  *) flock -n 9 ;;
+esac
 unit=seedypod-ssh.service
 now=$(date +%s)
 pending() { [[ -s nonce && -s deadline && $(<deadline) -gt $(date +%s) ]]; }
@@ -33,7 +36,7 @@ case "$1" in
     if [[ -s attempted && $((now - $(<attempted))) -lt 10 ]]; then exit 1; fi
     echo "$now" >attempted
     key=$(timeout -k 2 25 setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
-      env -i PATH=/usr/bin:/bin /usr/local/bin/node --max-old-space-size=80 /usr/local/lib/seedypod/ssh-camera.cjs "$(<nonce)" 9>&-)
+      env -i PATH=/usr/bin:/bin /usr/local/bin/node --max-old-space-size=80 /usr/local/lib/seedypod/ssh-camera.cjs "$(<nonce)" "$(id -u seedypod-hal)" 9>&-)
     pending || exit 1
     [[ $key =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]]
     rm -f nonce deadline
@@ -43,6 +46,7 @@ case "$1" in
       id -u seedypod-diag >uid
       install -m 0600 uid /var/lib/seedypod-image/diagnostic-uid
     fi
+    [[ -s /var/lib/seedypod-image/diagnostic-uid ]]
     [[ $(id -u seedypod-diag) = $(</var/lib/seedypod-image/diagnostic-uid) ]]
     [[ $(id -u seedypod-diag) != 0 && $(id -G seedypod-diag) = "$(id -g seedypod-diag)" ]]
     [[ -d /run/sshd ]] || install -d -m 0755 /run/sshd

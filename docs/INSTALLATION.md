@@ -163,6 +163,9 @@ On seedypod OS with the pairing helper and an upper camera, you can get a
 accounts and keys stay as they are. Use this only on a trusted LAN with
 controlled physical access to the tower.
 
+Older images need two compatible updates. The first replaces the updater.
+The next installs pairing support. Until then the section stays hidden.
+
 1. On your trusted computer, have an Ed25519 public key and the
    `qrencode` command ready. Use a trusted checkout of seedypod core.
 2. In **Settings → Temporary SSH**, select **Start pairing**. Within two
@@ -179,9 +182,11 @@ controlled physical access to the tower.
 5. Choose **End access** when finished. The service stops automatically
    after 15 minutes. Rebooting also drops the key.
 
-This account has no sudo or forwarding. It is an interactive shell, so it
-can still read world-readable files and reach services. Anyone on the LAN
-can request or cancel a scan, see the challenge, or stop access. The challenge
+The system account persists. Its login key and listener are temporary.
+Use the shell to check disk usage, memory, processes and readable files.
+It has no sudo, forwarding, hardware or privileged journal access. The unit
+limits network traffic to private addresses and blocks outbound connect calls.
+Anyone on the LAN can request or cancel a scan, see the challenge, or stop access. The challenge
 is public. The upper camera must see the matching key and challenge together.
 Anyone able to present their own QR at the camera could enroll their own key.
 
