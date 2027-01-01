@@ -1,0 +1,68 @@
+#!/bin/bash
+# A fixed command interface. No user, key, path or command from the caller.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+[[ $# = 1 && $EUID = 0 ]]
+umask 077
+install -d -m 0755 -o root -g root /run/seedypod-ssh
+cd /run/seedypod-ssh
+exec 9>lock
+case "$1" in
+  status|stop) flock -w 28 9 ;;
+  *) flock -n 9 ;;
+esac
+unit=seedypod-ssh.service
+now=$(date +%s)
+pending() { [[ -s nonce && -s deadline && $(<deadline) -gt $(date +%s) ]]; }
+active() { systemctl is-active --quiet "$unit"; }
+fingerprint() { ssh-keygen -lf "$1" | awk '{print $2}'; }
+case "$1" in
+  status)
+    if active; then
+      [[ -s expires && -s authorized_keys ]]
+      echo "active $(<expires) $(fingerprint authorized_keys) $(fingerprint /etc/ssh/ssh_host_ed25519_key.pub)"
+    elif pending; then echo "pending $(<deadline) $(<nonce)"
+    else echo off; fi
+    ;;
+  begin)
+    if active; then exit 1; fi
+    if ! pending; then
+      openssl rand -hex 12 >nonce
+      echo "$((now+120))" >deadline
+    fi
+    ;;
+  scan)
+    pending && ! active || exit 1
+    if [[ -s attempted && $((now - $(<attempted))) -lt 10 ]]; then exit 1; fi
+    echo "$now" >attempted
+    key=$(timeout -k 2 25 setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+      env -i PATH=/usr/bin:/bin /usr/local/bin/node --max-old-space-size=80 /usr/local/lib/seedypod/ssh-camera.cjs "$(<nonce)" "$(id -u seedypod-hal)" 9>&-)
+    pending || exit 1
+    [[ $key =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]]
+    rm -f nonce deadline
+    # Never adopt an Imager account, even if its name happens to match.
+    if ! id seedypod-diag >/dev/null 2>&1; then
+      useradd --system --no-create-home --home-dir /run/seedypod-ssh --shell /bin/sh --password '*' seedypod-diag
+      id -u seedypod-diag >uid
+      install -m 0600 uid /var/lib/seedypod-image/diagnostic-uid
+    fi
+    [[ -s /var/lib/seedypod-image/diagnostic-uid ]]
+    [[ $(id -u seedypod-diag) = $(</var/lib/seedypod-image/diagnostic-uid) ]]
+    [[ $(id -u seedypod-diag) != 0 && $(id -G seedypod-diag) = "$(id -g seedypod-diag)" ]]
+    [[ -d /run/sshd ]] || install -d -m 0755 /run/sshd
+    printf '%s\n' "$key" >authorized_keys
+    chmod 0644 authorized_keys
+    ssh-keygen -lf authorized_keys >/dev/null
+    echo "$(($(date +%s)+900))" >expires
+    if ! systemctl start "$unit" || ! active; then
+      rm -f authorized_keys expires
+      exit 1
+    fi
+    ;;
+  stop)
+    rm -f nonce deadline
+    systemctl stop "$unit"
+    rm -f authorized_keys expires
+    ;;
+  *) exit 1 ;;
+esac

@@ -49,6 +49,8 @@ SEEDYPOD_TARBALL_URL="file://$assets/seedypod-core.tar.gz" SEEDYPOD_RELEASE_URL=
 # A chroot has no device tree to say it's a Pi, so ask for this by name.
 bash "$here/install" --port80
 
+bash /tmp/seedypod/scripts/ssh/install
+
 # ---- first boot -------------------------------------------------------------------
 # Root runs these at boot, so they can't sit in /opt/seedypod, which core's account owns.
 mkdir -p "$lib"

@@ -31,6 +31,7 @@ vi.mock('@/src/utils/trpc', () => {
       grow: { current: query('grow') },
       homekit: { status: query('homekit'), setEnabled: mutation('update'), resetPairing: mutation('update') },
       notifications: { status: query('notifications'), configure: mutation('update'), newTopic: mutation('update'), test: mutation('test') },
+      ssh: { status: query('ssh'), change: mutation('update') },
       update: { status: query('updateInfo'), check: mutation('update'), setChannel: mutation('update'), start: mutation('update') },
     },
   }
@@ -462,5 +463,32 @@ describe('Settings: every field saves', () => {
       captureIntervalMin: 75, apiKey: 'k1', analysisIngestToken: 't1', mirrorRegion: 'auto', mirrorPrefix: 'kitchen/', mirrorAccessKeyId: 'AK',
       mqttUrl: 'mqtt://ha:1883', mqttUsername: 'ha', mqttPassword: 'pw', mqttTlsEnabled: true, mqttTlsInsecure: true,
     })
+  })
+})
+
+describe('Temporary SSH', () => {
+  it('starts pairing from the off state', () => {
+    data.set('ssh', { state: 'off' })
+    render(<SettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }))
+    expect(calls.update).toHaveBeenCalledWith('begin')
+  })
+
+  it('requests a camera scan without submitting a key', () => {
+    data.set('ssh', { state: 'pending', nonce: 'abcdef', until: 123456 })
+    render(<SettingsPage />)
+    expect(screen.getByText('abcdef')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Scan upper camera' }))
+    expect(calls.update).toHaveBeenCalledWith('scan')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel pairing' }))
+    expect(calls.update).toHaveBeenCalledWith('stop')
+  })
+
+  it('offers termination for a live session', () => {
+    data.set('ssh', { state: 'active', key: 'client-key', host: 'host-key', until: 123456 })
+    render(<SettingsPage />)
+    expect(screen.getByText(/seedypod-diag@/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'End access' }))
+    expect(calls.update).toHaveBeenCalledWith('stop')
   })
 })

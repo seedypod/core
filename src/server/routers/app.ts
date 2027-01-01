@@ -21,6 +21,7 @@ import { protocolRouter } from './protocol'
 import { schedulesRouter } from './schedules'
 import { sensorsRouter } from './sensors'
 import { settingsRouter } from './settings'
+import { sshRouter } from './ssh'
 import { storageRouter } from './storage'
 import { systemRouter } from './system'
 import { tankRouter } from './tank'
@@ -51,6 +52,7 @@ export const appRouter = router({
   vision: visionRouter,
   datasets: datasetsRouter,
   models: modelsRouter,
+  ssh: sshRouter,
   storage: storageRouter,
   backup: backupRouter,
   update: updateRouter,

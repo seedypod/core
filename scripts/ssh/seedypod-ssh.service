@@ -1,0 +1,28 @@
+[Unit]
+Description=Temporary Seedypod diagnostic access
+ConditionPathExists=/run/seedypod-ssh/authorized_keys
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/sshd -D -e -f /usr/local/lib/seedypod/sshd_config
+ExecStopPost=/usr/bin/rm -f /run/seedypod-ssh/authorized_keys /run/seedypod-ssh/expires
+RuntimeMaxSec=15min
+TimeoutStopSec=5s
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadWritePaths=/run/seedypod-ssh
+InaccessiblePaths=-/opt/seedypod -/var/lib/seedypod-update -/etc/seedypod
+ProtectKernelLogs=yes
+RestrictNamespaces=yes
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+SystemCallFilter=~connect:EPERM io_uring_setup:EPERM
+TasksMax=32
+MemoryMax=64M

@@ -642,9 +642,52 @@ async function startAndCheck(meta, version) {
   return healthy(version, meta.halOnline)
 }
 
+// Only root-owned release files can supply a privileged helper, including on rollback.
+const sshFiles = [
+  '/etc/sudoers.d/seedypod-ssh',
+  '/usr/local/sbin/seedypod-ssh',
+  '/etc/systemd/system/seedypod-ssh.service',
+  '/usr/local/lib/seedypod/ssh-camera.cjs',
+  '/usr/local/lib/seedypod/sshd_config',
+]
+const sshBackup = path.join(P.previous, 'ssh')
+
+async function revokeSsh() {
+  if (fs.existsSync(sshFiles[2])) {
+    // The installer may have failed after writing the unit but before loading it.
+    if (!await systemctl('daemon-reload') || !await systemctl('stop', 'seedypod-ssh.service')) throw new Error('could not stop temporary SSH')
+  }
+  fs.rmSync('/run/seedypod-ssh', { recursive: true, force: true })
+  for (const file of sshFiles) fs.rmSync(file, { force: true })
+}
+
 /** Puts back everything `meta` says the update replaced, then starts the services on it. */
 async function putBack(meta) {
-  await systemctl('stop', 'seedypod-core')
+  if (!await systemctl('stop', 'seedypod-core')) throw new Error('could not stop core')
+  let sshError
+  if (isRoot && meta.ssh) {
+    try {
+      await revokeSsh()
+      // Restore sudo rights last. Never reuse an active key.
+      for (const [index, file] of [...sshFiles.entries()].reverse()) {
+        const saved = path.join(sshBackup, String(index))
+        if (fs.existsSync(saved)) fs.copyFileSync(saved, file)
+      }
+      if (!await systemctl('daemon-reload')) throw new Error('could not reload restored SSH unit')
+    }
+    catch (e) {
+      // Never let diagnostic access prevent the care service from recovering.
+      sshError = e.message
+      for (const file of [sshFiles[0], '/run/seedypod-ssh/authorized_keys']) {
+        try {
+          fs.rmSync(file, { force: true })
+        }
+        catch (err) {
+          log(err.message)
+        }
+      }
+    }
+  }
   if (meta.hald) await systemctl('stop', 'hald')
   for (const n of meta.placed ?? []) fs.rmSync(path.join(P.prefix, n), { recursive: true, force: true })
   for (const n of meta.moved ?? []) {
@@ -683,7 +726,12 @@ async function putBack(meta) {
   }
   else if (meta.podvision === 'added') fs.rmSync(P.podvision, { force: true })
   pinVersion()
-  return startAndCheck(meta, meta.fromVersion)
+  const health = await startAndCheck(meta, meta.fromVersion)
+  if (sshError) {
+    const core = health.ok ? 'core restored' : health.error
+    return { ok: false, error: `${core}; check temporary SSH immediately: ${sshError}` }
+  }
+  return health
 }
 
 async function rollBack(meta, reason) {
@@ -704,7 +752,7 @@ async function rollBack(meta, reason) {
     setStatus({ state: 'rolled-back', error: reason, rolledBack: true })
   }
   else {
-    log(`the previous version did not come back either: ${r.error}`)
+    log(`rollback incomplete: ${r.error}`)
     setStatus({ state: 'rollback-failed', error: `${reason}; the rollback failed too: ${r.error}`, rolledBack: false })
   }
 }
@@ -764,6 +812,18 @@ async function apply() {
     const from = path.join(P.next, 'scripts', n)
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(helpers, n))
   }
+  // Only on Seedypod OS. Stage the fixed files before core can write them.
+  const ssh = path.join(helpers, 'ssh')
+  fs.rmSync(ssh, { recursive: true, force: true })
+  const image = isRoot && acct.user === 'seedypod-core' && fs.existsSync('/var/lib/seedypod-image/unit.env')
+  const installSsh = image && fs.existsSync(path.join(P.next, 'scripts/ssh/install'))
+  if (installSsh) {
+    fs.mkdirSync(ssh, { mode: 0o700 })
+    for (const name of ['install', 'seedypod-ssh', 'sshd_config', 'seedypod-ssh.service']) {
+      fs.copyFileSync(path.join(P.next, 'scripts/ssh', name), path.join(ssh, name))
+    }
+    fs.copyFileSync(path.join(P.next, 'server/dist/ssh-camera.cjs'), path.join(ssh, 'ssh-camera.cjs'))
+  }
   const halOnline = !!(await coreAnswer())?.halOnline
 
   // 2. Swap, keeping what it replaces in <prefix>.previous.
@@ -774,7 +834,18 @@ async function apply() {
   const meta = { at: new Date().toISOString(), fromVersion, toVersion: to.version, tag: release.tag, moved: [], placed: [], nodeModules: false, db: false, hald: false, podvision: false, halOnline }
   writeJson(META, meta)
   try {
-    await systemctl('stop', 'seedypod-core')
+    if (!await systemctl('stop', 'seedypod-core')) throw new Error('could not stop core')
+    if (image && (installSsh || sshFiles.some(file => fs.existsSync(file)))) {
+      fs.mkdirSync(sshBackup, { mode: 0o700 })
+      for (const [index, file] of sshFiles.entries()) {
+        if (fs.existsSync(file)) fs.copyFileSync(file, path.join(sshBackup, String(index)))
+      }
+      meta.ssh = true
+      writeJson(META, meta)
+      await revokeSsh()
+      if (installSsh) execFileSync('/bin/bash', [path.join(ssh, 'install')], { timeout: 15000 })
+      else if (!await systemctl('daemon-reload')) throw new Error('could not unload temporary SSH')
+    }
     if (hald) await systemctl('stop', 'hald')
     setStatus({ state: 'swapping' })
     const data = path.join(P.prefix, 'data')

@@ -57,7 +57,8 @@ mount_image
 mkdir -p "$root/tmp/seedypod"
 cp -rf "$src/scripts/image" "$root/tmp/seedypod/"
 cp -rf "$src/assets" "$root/tmp/seedypod/assets"
-tar xzf "$src/assets/seedypod-core.tar.gz" -C "$root/tmp/seedypod" ./scripts/install ./scripts/install-hal
+tar xzf "$src/assets/seedypod-core.tar.gz" -C "$root/tmp/seedypod" ./scripts/install ./scripts/install-hal ./scripts/ssh ./server/dist/ssh-camera.cjs
+mv "$root/tmp/seedypod/server/dist/ssh-camera.cjs" "$root/tmp/seedypod/scripts/ssh/"
 mv -f "$root/tmp/seedypod/scripts/install" "$root/tmp/seedypod/scripts/install-hal" "$root/tmp/seedypod/image/"
 # Services stay down while it's a chroot, and DNS comes from this container.
 printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"

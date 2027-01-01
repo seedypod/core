@@ -60,6 +60,9 @@ check "Mosquitto listens on loopback only" grep -q '^listener 1883 127.0.0.1$' /
 check "the hostname is seedypod" test "$(cat /etc/hostname)" = seedypod
 
 # Nothing that belongs to one unit, and nothing anyone could log in with.
+check "temporary SSH helper installed" test -x /usr/local/sbin/seedypod-ssh
+check "temporary SSH has no login yet" no getent passwd seedypod-diag
+check "temporary SSH has no enrolled key" test ! -e /run/seedypod-ssh/authorized_keys
 check "no SSH host keys" no compgen -G '/etc/ssh/ssh_host_*'
 check "machine-id is unset, so this counts as a first boot" test "$(cat /etc/machine-id)" = uninitialized
 check "no database" no compgen -G '/opt/seedypod/data/*'

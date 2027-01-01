@@ -24,3 +24,9 @@ await build({
   banner: { js: 'import { createRequire as __require_of } from \'node:module\'; const require = __require_of(import.meta.url);' },
   logLevel: 'warning',
 })
+
+// Single file so the pairing helper can run a root-owned copy as nobody.
+await build({
+  entryPoints: ['src/ssh/camera.ts'], outfile: 'server/dist/ssh-camera.cjs',
+  platform: 'node', format: 'cjs', target: 'node22', bundle: true,
+})
