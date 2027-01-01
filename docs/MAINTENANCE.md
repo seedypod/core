@@ -2,7 +2,7 @@
 type: "Guide"
 title: "Maintenance and self-repair"
 description: "Routine care, what each alert means and how to clear it, health checks, backups, updates, and replacing parts on a seedypod unit."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/opus-5.5", "at": "2026-10-31T13:00:00+00:00"}
 sources: [{"resource": "/hardware/hal.md", "title": "hald reference"}, {"resource": "/hardware/pin-map.md", "title": "Gardyn hardware map"}, {"resource": "/INSTALLATION.md", "title": "Installation"}, {"resource": "/SENSORS.md", "title": "Adding a probe"}]
 ---
@@ -13,8 +13,7 @@ This page covers keeping a unit healthy and fixing it yourself. Two kinds of
 advice are mixed here:
 
 - **seedypod behaviour** (alerts, commands, files) comes from the code and is
-  tested on the simulator. The light, sensor, camera and update steps have also
-  run on a real Gardyn 3.0; the pump and water-level steps haven't yet.
+  tested on the simulator. seedypod is validated on a Gardyn Home 3.0 and 4.0.
 - **Physical care** of the tower is general hydroponics practice. It isn't
   specific to, or verified on, every Gardyn model; where the hardware itself
   is unverified, the [hardware map](hardware/pin-map.md) says so.

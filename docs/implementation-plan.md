@@ -2,14 +2,14 @@
 type: "Plan"
 title: "Implementation plan (Phase 0 → 1.0)"
 description: "Phased build plan with parallelism markers, ADR index, HAL contract draft and OKRs."
-status: "draft"
+status: "stable"
 generated: {"by": "claude/fable-5.1", "at": "2026-10-31T04:40:00+00:00"}
 sources: [{"resource": "https://github.com/sleepypod/core", "title": "sleepypod/core (conventions and ADR precedents)"}, {"resource": "https://github.com/iot-root/garden-of-eden", "title": "iot-root/garden-of-eden (reference implementation, GPL-3; no code copied)"}, {"resource": "https://www.anthropic.com/news/model-hardware-standard-research-preview", "title": "Model Hardware Standard research preview"}]
 ---
 
 # Gardyn Liberation — Implementation Plan (Phase 0 → Done)
 
-**Status:** v3 — Phases 0, 3, 4, 5 and the software half of 7/8 built (2026-10-31); Phase 1 (hardware recon) and the Rust driver validation in Phase 2 need a real unit (status update 2026-11-09: bring-up on a Gardyn 3.0 began 2026-11-06, see [Handoff §7–8](HANDOFF.md#7-real-unit-bring-up-2026-11-06); pump and water-level validation remain) · **Date:** 2026-10-29 · **Author:** @ng (drafted with Claude)
+**Status:** v3 — Phases 0, 3, 4, 5 and the software half of 7/8 built (2026-10-31); Phase 1 (hardware recon) and the Rust driver validation in Phase 2 need a real unit (status update 2026-11-09: bring-up on a Gardyn 3.0 began 2026-11-06, see [Handoff §7–8](HANDOFF.md#7-real-unit-bring-up-2026-11-06); status update 2026-12-31: validated on a Gardyn Home 3.0 and 4.0, pump and water level included on the 3.0) · **Date:** 2026-10-29 · **Author:** @ng (drafted with Claude)
 **Name:** seedypod (ADR-0001; drafted as leafypod). Repo: `seedypod/core`.
 
 Sibling project to [sleepypod](https://sleepypod.github.io/): a sealed consumer appliance (Gardyn hydroponic tower) whose embedded Linux controller (a Raspberry Pi) is re-flashed to run a local, cloud-free control stack. This plan mirrors sleepypod's conventions exactly (branching, CI, Codecov, Stryker, semantic-release, Renovate, Vercel demo, Nextra docs on Pages, ADRs, OKF knowledge bundle) so tooling and muscle memory carry over.
