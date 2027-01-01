@@ -9,8 +9,8 @@
 //!    out lowers it in hal.toml.
 //! 2. **Bounded runs** — every start carries a deadline ≤ `max_run_s`; there is
 //!    no unbounded "on".
-//! 3. **Dry-run interlock** — a start is refused when the water distance (median
-//!    of N samples, supplied by the caller) exceeds `water_low_cm`. A running
+//! 3. **Dry-run interlock**: when the level guard is enabled, starting or extending
+//!    a run requires a trusted distance below `water_low_cm`. A running
 //!    pump stops when trusted readings stay low for [`LEVEL_CONFIRM`] or
 //!    `water_low_hold_ms`, whichever is longer, or when no trusted reading
 //!    comes for [`DRY_CONFIRM`] (the ranger is gone).
@@ -181,7 +181,7 @@ pub enum Refusal {
 pub struct Env {
     /// Median water distance (cm), `None` if the sensor is unavailable.
     pub water_distance_cm: Option<f64>,
-    /// Too few pings agreed on that distance: while running it counts as no reading.
+    /// Too few pings agreed on that distance, so the level guard counts it as missing.
     pub water_suspect: bool,
     /// The distance was read since the guard last ticked. The current is read
     /// for every tick, the ranger less often, and one reading must count once.
@@ -198,6 +198,12 @@ pub struct Env {
     /// The Pi's under-voltage flag, on the tick it was read: `None` between
     /// reads (it's read once a second) and when it can't be read.
     pub under_voltage: Option<bool>,
+}
+
+impl Env {
+    fn trusted_water_distance_cm(&self) -> Option<f64> {
+        self.water_distance_cm.filter(|_| !self.water_suspect)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -458,7 +464,7 @@ impl PumpGuard {
     /// the water low nor says it is back. Returns the fault, saying why.
     fn tank_ran_dry(&mut self, env: Env, now: Instant) -> Option<String> {
         let low = self.limits.water_low_cm?;
-        match env.water_distance_cm.filter(|_| !env.water_suspect) {
+        match env.trusted_water_distance_cm() {
             Some(d) if d < low => {
                 self.dry_since = None;
                 self.low_since = None;
@@ -639,9 +645,9 @@ impl PumpGuard {
     }
 
     fn is_dry(&self, env: Env) -> bool {
-        match (self.limits.water_low_cm, env.water_distance_cm) {
+        match (self.limits.water_low_cm, env.trusted_water_distance_cm()) {
             (Some(low), Some(d)) => d >= low,
-            // Fail safe: if the interlock is configured but the sensor is gone, refuse.
+            // Fail safe if the interlock is configured but the reading is missing or suspect.
             (Some(_), None) => true,
             (None, _) => false,
         }
@@ -696,6 +702,12 @@ mod tests {
         Env {
             water_distance_cm: d,
             ..wet()
+        }
+    }
+    fn suspect(d: f64) -> Env {
+        Env {
+            water_suspect: true,
+            ..at(Some(d))
         }
     }
     fn on(level: Option<f64>, duration_s: Option<u64>) -> ActuatorCommand {
@@ -755,6 +767,42 @@ mod tests {
             g.request(&on(None, None), at(None), Instant::now()),
             Err(Refusal::WaterLow)
         );
+    }
+
+    #[test]
+    fn a_suspect_distance_cannot_authorize_a_level_guarded_start() {
+        let now = Instant::now();
+        let start = on(None, None);
+        let reading = suspect(7.0);
+        for m in [DryGuard::Level, DryGuard::Both] {
+            let mut g = mode(m);
+            assert_eq!(g.request(&start, reading, now), Err(Refusal::WaterLow));
+            assert!(!g.is_running(now));
+            g.request(&start, wet(), now).unwrap();
+            assert_eq!(g.request(&off(), reading, now), Ok(Decision::Stop));
+        }
+        let mut current = mode(DryGuard::Current);
+        current.request(&start, reading, now).unwrap();
+        assert!(current.is_running(now));
+    }
+
+    #[test]
+    fn a_refused_extension_preserves_the_run_and_both_level_checks() {
+        let t0 = Instant::now();
+        let first = t0 + Duration::from_secs(1);
+        let now = first + Duration::from_millis(100);
+        let extend = on(Some(25.0), Some(60));
+        for (reading, hold) in [(suspect(7.0), DRY_CONFIRM), (at(Some(16.0)), LEVEL_CONFIRM)] {
+            let mut g = guard();
+            g.request(&on(Some(20.0), Some(10)), wet(), t0).unwrap();
+            assert_eq!(g.tick(reading, first), None);
+            let deadline = g.running_until;
+            assert_eq!(g.request(&extend, suspect(7.0), now), Err(Refusal::WaterLow));
+            assert_eq!(g.running_until, deadline);
+            assert_eq!(g.level(), 20.0);
+            assert_eq!(g.tick(reading, first + hold), Some(Decision::Stop));
+            assert!(g.fault().is_some_and(is_level_dry_run));
+        }
     }
 
     #[test]
@@ -865,10 +913,6 @@ mod tests {
         let mut g = guard();
         let t0 = Instant::now();
         g.request(&on(None, None), wet(), t0).unwrap();
-        let suspect = |d| Env {
-            water_suspect: true,
-            ..at(Some(d))
-        };
         let s = |n| t0 + Duration::from_secs(n);
         // Suspect lows don't trip in LEVEL_CONFIRM: a stray echo reads long.
         assert_eq!(g.tick(suspect(40.0), s(1)), None);

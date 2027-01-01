@@ -3135,6 +3135,20 @@ mod tests {
     }
 
     #[test]
+    fn a_suspect_reading_refuses_a_start_before_the_water_alert_is_active() {
+        let mut r = rig(vec![ActuatorId::Pump], false, "suspect-start");
+        r.engine.boot(r.now);
+        r.engine.registry.add_sensor(Box::new(StrayEchoes));
+        let out = r
+            .engine
+            .handle(Inbound::ActuatorSet(ActuatorId::Pump, on(None, Some(5))), r.now);
+        assert!(!r.engine.water.active);
+        assert_eq!(payload(&out, "seedypod/u1/actuator/pump/state")["on"], false);
+        assert_eq!(r.world.lock().unwrap().pump_level, 0.0);
+        let _ = std::fs::remove_dir_all(&r.dir);
+    }
+
+    #[test]
     fn suspect_readings_never_clear_the_water_alert_but_the_guard_still_sees_them() {
         let mut registry = Registry::default();
         registry.add_sensor(Box::new(StrayEchoes));
