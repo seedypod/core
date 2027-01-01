@@ -467,12 +467,21 @@ describe('Settings: every field saves', () => {
 })
 
 describe('Temporary SSH', () => {
+  it('starts pairing from the off state', () => {
+    data.set('ssh', { state: 'off' })
+    render(<SettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }))
+    expect(calls.update).toHaveBeenCalledWith('begin')
+  })
+
   it('requests a camera scan without submitting a key', () => {
     data.set('ssh', { state: 'pending', nonce: 'abcdef', until: 123456 })
     render(<SettingsPage />)
     expect(screen.getByText('abcdef')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Scan upper camera' }))
     expect(calls.update).toHaveBeenCalledWith('scan')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel pairing' }))
+    expect(calls.update).toHaveBeenCalledWith('stop')
   })
 
   it('offers termination for a live session', () => {

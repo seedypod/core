@@ -15,7 +15,6 @@ function fromHal(port: number, uid: string) {
 // Never accept an image, URL or key from the web client. Do not store the still.
 const request = get('http://127.0.0.1:3001/camera/upper.jpg', {
   signal: AbortSignal.timeout(12000),
-
 }, (response) => {
   const port = response.socket.localPort
   if (!port || !fromHal(port, process.argv[3] ?? '')) process.exit(1)

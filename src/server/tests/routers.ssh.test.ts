@@ -24,4 +24,7 @@ it('has no key upload and refuses scans without an idle pump', async () => {
   expect(ssh).toHaveBeenCalledWith('scan')
   await caller.change('stop')
   expect(ssh).toHaveBeenCalledWith('stop')
+  ssh.mockRejectedValue(new Error('private details'))
+  await expect(caller.change('scan')).rejects.toThrow(/No login confirmed/)
+  await expect(caller.change('begin')).rejects.toThrow(/Could not change/)
 })
