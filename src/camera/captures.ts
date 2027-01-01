@@ -103,6 +103,9 @@ export class CaptureService {
   private intervalMin = 0
   /** At most one pending retry per camera. */
   private readonly retries = new Map<Cam, ReturnType<typeof setTimeout>>()
+  /** A due still waits for the pump without using up a camera retry. */
+  private readonly due = new Map<Cam, { attempt: number, waitedMin: number }>()
+  private taking = false
   /** Ends the wait for hald's first report that `start` began, if it is still on. */
   private waiting: (() => void) | null = null
   private readonly podIds = new Map<Cam, PodIdStill>()
@@ -116,6 +119,9 @@ export class CaptureService {
     // it sends, whether or not periodic capture is on, for as long as the service lasts.
     o.hal.subscribe((e) => {
       if (e.type === 'system') this.reconcile()
+      if (this.due.size && (e.type === 'system' || e.type === 'availability' || (e.type === 'actuator' && e.id === 'pump'))) {
+        void this.takeDue()
+      }
     })
   }
 
@@ -179,6 +185,7 @@ export class CaptureService {
 
   async capture(camera: Cam): Promise<Capture> {
     this.mustHave(camera)
+    const timer = this.timer
     let bytes: Uint8Array
     try {
       bytes = await this.o.hal.captureStill(camera)
@@ -201,7 +208,8 @@ export class CaptureService {
       throw new Error(`${camera} camera returned no usable image`)
     }
     this.recovered(camera, ts)
-    this.cancelRetry(camera)
+    // A manual still also satisfies this camera. A previous schedule's still does not.
+    if (timer === this.timer) this.cancelPending(camera)
     const id = `${camera}-${ts.replace(/[:.]/g, '-')}`
     const path = await this.o.sink.put(`${id}.jpg`, bytes)
     const row: Capture = { id, camera, ts, path, bytes: bytes.byteLength }
@@ -305,15 +313,44 @@ export class CaptureService {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.waiting?.()
-    for (const cam of [...this.retries.keys()]) this.cancelRetry(cam)
+    for (const cam of BOTH) this.cancelPending(cam)
   }
 
-  /** Every camera the unit has, now. While running, a camera that fails is retried on its own. */
+  /** Each interval replaces any automatic still or retry waiting from the last one. */
   async captureAll(): Promise<void> {
     const cameras = this.cameras()
     // Upper first, as always, whatever order hald lists them in.
     for (const cam of BOTH) {
-      if (cameras.includes(cam)) await this.capture(cam).catch(() => this.retry(cam, 0, 0))
+      this.cancelPending(cam)
+      if (cameras.includes(cam)) this.due.set(cam, { attempt: 0, waitedMin: 0 })
+    }
+    await this.takeDue()
+  }
+
+  /**
+   * Give the pump's level checks priority over automatic photos. Recheck before
+   * each still: watering can start while the first camera is busy. A HAL report
+   * or the next interval tries again. Offline or unknown pump state can keep
+   * photos waiting indefinitely. Manual and already started stills can finish.
+   */
+  private async takeDue(): Promise<void> {
+    if (this.taking) return
+    this.taking = true
+    try {
+      for (const [cam, { attempt, waitedMin }] of this.due) {
+        const { online, system, actuators } = this.o.hal.snapshot()
+        const idle = actuators.pump ? actuators.pump.on === false : system?.caps.actuators.includes('pump') === false
+        if (!online || !idle) return
+        this.due.delete(cam)
+        if (system && !system.caps.cameras.includes(cam)) continue
+        const timer = this.timer
+        await this.capture(cam).catch(() => {
+          if (timer === this.timer) this.retry(cam, attempt, waitedMin)
+        })
+      }
+    }
+    finally {
+      this.taking = false
     }
   }
 
@@ -324,17 +361,19 @@ export class CaptureService {
    * the unit doesn't have was refused, not failed, so it isn't tried again.
    */
   private retry(camera: Cam, attempt: number, waitedMin: number): void {
-    this.cancelRetry(camera)
+    this.cancelPending(camera)
     const delay = RETRY_DELAYS_MIN[attempt]
     if (!this.timer || delay === undefined || waitedMin + delay >= this.intervalMin) return
     if (!this.cameras().includes(camera)) return
     this.retries.set(camera, setTimeout(() => {
       this.retries.delete(camera)
-      void this.capture(camera).catch(() => this.retry(camera, attempt + 1, waitedMin + delay))
+      this.due.set(camera, { attempt: attempt + 1, waitedMin: waitedMin + delay })
+      void this.takeDue()
     }, delay * 60_000))
   }
 
-  private cancelRetry(camera: Cam): void {
+  private cancelPending(camera: Cam): void {
+    this.due.delete(camera)
     clearTimeout(this.retries.get(camera))
     this.retries.delete(camera)
   }
