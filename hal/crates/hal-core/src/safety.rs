@@ -704,6 +704,12 @@ mod tests {
             ..wet()
         }
     }
+    fn suspect(d: f64) -> Env {
+        Env {
+            water_suspect: true,
+            ..at(Some(d))
+        }
+    }
     fn on(level: Option<f64>, duration_s: Option<u64>) -> ActuatorCommand {
         ActuatorCommand {
             on: Some(true),
@@ -766,20 +772,18 @@ mod tests {
     #[test]
     fn a_suspect_distance_cannot_authorize_a_level_guarded_start() {
         let now = Instant::now();
-        let suspect = Env {
-            water_suspect: true,
-            ..wet()
-        };
+        let start = on(None, None);
+        let reading = suspect(7.0);
         for m in [DryGuard::Level, DryGuard::Both] {
             let mut g = mode(m);
-            assert_eq!(g.request(&on(None, None), suspect, now), Err(Refusal::WaterLow));
+            assert_eq!(g.request(&start, reading, now), Err(Refusal::WaterLow));
             assert!(!g.is_running(now));
-            g.request(&on(None, None), wet(), now).unwrap();
-            assert_eq!(g.request(&off(), suspect, now), Ok(Decision::Stop));
+            g.request(&start, wet(), now).unwrap();
+            assert_eq!(g.request(&off(), reading, now), Ok(Decision::Stop));
         }
-        mode(DryGuard::Current)
-            .request(&on(None, None), suspect, now)
-            .unwrap();
+        let mut current = mode(DryGuard::Current);
+        current.request(&start, reading, now).unwrap();
+        assert!(current.is_running(now));
     }
 
     #[test]
@@ -787,20 +791,14 @@ mod tests {
         let t0 = Instant::now();
         let first = t0 + Duration::from_secs(1);
         let now = first + Duration::from_millis(100);
-        let suspect = Env {
-            water_suspect: true,
-            ..wet()
-        };
-        for (reading, hold) in [(suspect, DRY_CONFIRM), (at(Some(16.0)), LEVEL_CONFIRM)] {
+        let extend = on(Some(25.0), Some(60));
+        for (reading, hold) in [(suspect(7.0), DRY_CONFIRM), (at(Some(16.0)), LEVEL_CONFIRM)] {
             let mut g = guard();
             g.request(&on(Some(20.0), Some(10)), wet(), t0).unwrap();
             assert_eq!(g.tick(reading, first), None);
-            let remaining = g.remaining(now);
-            assert_eq!(
-                g.request(&on(Some(25.0), Some(60)), suspect, now),
-                Err(Refusal::WaterLow)
-            );
-            assert_eq!(g.remaining(now), remaining);
+            let deadline = g.running_until;
+            assert_eq!(g.request(&extend, suspect(7.0), now), Err(Refusal::WaterLow));
+            assert_eq!(g.running_until, deadline);
             assert_eq!(g.level(), 20.0);
             assert_eq!(g.tick(reading, first + hold), Some(Decision::Stop));
             assert!(g.fault().is_some_and(is_level_dry_run));
@@ -915,10 +913,6 @@ mod tests {
         let mut g = guard();
         let t0 = Instant::now();
         g.request(&on(None, None), wet(), t0).unwrap();
-        let suspect = |d| Env {
-            water_suspect: true,
-            ..at(Some(d))
-        };
         let s = |n| t0 + Duration::from_secs(n);
         // Suspect lows don't trip in LEVEL_CONFIRM: a stray echo reads long.
         assert_eq!(g.tick(suspect(40.0), s(1)), None);
